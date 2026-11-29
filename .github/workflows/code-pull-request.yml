@@ -134,7 +134,7 @@ jobs:
       # --- PyPI ---
       - name: Setup Python
         if: matrix.shim == 'pypi'
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Test PyPI shim
@@ -144,7 +144,7 @@ jobs:
       # --- Go ---
       - name: Setup Go
         if: matrix.shim == 'go'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.21"
           cache-dependency-path: shims/go/go.sum
@@ -166,7 +166,7 @@ jobs:
       # --- NuGet ---
       - name: Setup .NET
         if: matrix.shim == 'nuget'
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "8.0.x"
       - name: Test NuGet shim
@@ -176,9 +176,9 @@ jobs:
       # --- RubyGem ---
       - name: Setup Ruby
         if: matrix.shim == 'rubygem'
-        uses: ruby/setup-ruby@651ff0d62c5c79bed6d53ec518387aae20e72c1a # v1.329.0
+        uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
         with:
-          ruby-version: "4.0.7"
+          ruby-version: "4.0.10"
       - name: Test RubyGem shim
         if: matrix.shim == 'rubygem'
         working-directory: shims/rubygem
@@ -186,7 +186,7 @@ jobs:
       # --- winget (cross-compiles the Go shim; the build script runs on Bun) ---
       - name: Setup Go
         if: matrix.shim == 'winget'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.21"
           cache: false
@@ -316,7 +316,7 @@ jobs:
         # `permissions:` above, so SARIF upload would fail — fall back to
         # console-only output and don't let that (or the pre-existing
         # findings backlog) fail the gate for external contributors.
-        uses: zizmorcore/zizmor-action@85b2b9fb8e3325e7a23d7d0a9d7ba5ae0f999e3e # v0.7.1
+        uses: zizmorcore/zizmor-action@a818f16177a5395fc11d3c73577caabaa7119391 # v0.9.1
         continue-on-error: ${{ github.event.pull_request.head.repo.fork == true }}
         with:
           config: zizmor.yml
@@ -385,7 +385,7 @@ jobs:
         # contributors.
         if: success() || failure()
         continue-on-error: ${{ github.event.pull_request.head.repo.fork == true }}
-        uses: github/codeql-action/upload-sarif@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
+        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
         with:
           sarif_file: ${{ runner.temp }}/archgate.sarif
           # Distinct category keeps these results from overwriting the other
