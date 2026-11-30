@@ -25,6 +25,8 @@ const OUTPUT_FALLBACK = /@picker-output@\s*\|\|/gu;
 const MATRIX_VALUE = /\bmatrix(?:\.([\w-]+)|\[\s*['"]([\w-]+)['"]\s*\])/giu;
 /** The marker of a job whose purpose is the self-hosted machine itself. */
 const EXEMPT = /#\s*runner-picker:\s*exempt\b\s*[-:]\s*\S/iu;
+/** A `runs-on` of light-set labels alone, `tatuicloud-light` among them. */
+const LIGHT = /^(?=.*-light)((self-hosted|linux|x64|tatuicloud-light) ?)+$/iu;
 /** The inputs a picker step must set: the input name and what its value must read. */
 const REQUIRED_INPUTS: readonly (readonly [string, RegExp])[] = [
   ["source", /^service$/u],
@@ -316,8 +318,9 @@ async function load(ctx: RuleContext): Promise<Loaded> {
           .concat(matrixValues(own, field(job, "strategy")))
           .map((unit) => unit.trim()),
         line: at + 1,
+        // Seconds-long jobs name the light set directly (Decision 5).
         exempt:
-          key !== undefined && key > 0 && EXEMPT.test(lines.at(key - 1) ?? ""),
+          LIGHT.test(own.join(" ")) || EXEMPT.test(lines[(key ?? 0) - 1] ?? ""),
         needs: strings(field(job, "needs")),
         picker:
           forwardsPicker(jobSteps, field(job, "outputs")) &&
@@ -453,8 +456,7 @@ export default {
       },
     },
     "picker-service": {
-      description:
-        "Each picker step asks the capacity service through the tailnet",
+      description: "Each picker step asks the capacity service",
       async check(ctx) {
         for (const step of (await load(ctx)).steps) {
           if (!PICKER_REF.test(step.uses)) continue;
