@@ -55,6 +55,7 @@ import { UserError } from "./helpers/user-error";
 // The Bun check must throw (logError requires Bun APIs). The rest use logError
 // for clean output.
 if (typeof Bun === "undefined")
+  // oxlint-disable-next-line unicorn/prefer-type-error -- checks the runtime, not a value's type
   throw new Error(
     "You need to run `archgate` with Bun. Do `bunx archgate [command]`"
   );
