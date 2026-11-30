@@ -12,8 +12,8 @@ import type { AdrDocument } from "../../src/formats/adr";
 import type { RuleSet } from "../../src/formats/rules";
 import { safeRmSync } from "../test-utils";
 
-// Failure paths of the rule runner: a missing interpreter and the per-rule
-// timeout. Happy paths live in runner.test.ts.
+// Failure paths of the rule runner: a missing interpreter, the per-rule
+// timeout, and unreadable files. Happy paths live in runner.test.ts.
 
 /** Placeholder callback for a promise/timer that must never do anything. */
 function noop(): void {
@@ -120,5 +120,48 @@ describe("runChecks failure paths", () => {
     } finally {
       timerSpy.mockRestore();
     }
+  });
+
+  test("grepFiles skips a matched file it cannot read", async () => {
+    writeFileSync(join(tempDir, "src", "a.ts"), 'const x = "hello";\n');
+    writeFileSync(join(tempDir, "src", "b.ts"), 'const y = "hello";\n');
+    // b.ts matches the glob but fails to read (e.g. EACCES, or deleted
+    // between the listing and the read).
+    const realFile = Bun.file.bind(Bun);
+    const fileSpy = spyOn(Bun, "file").mockImplementation(
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub keeps Bun.file's call shape
+      ((path: string, options?: BlobPropertyBag) => {
+        const file = realFile(path, options);
+        if (!path.endsWith("b.ts")) return file;
+        return Object.assign(file, {
+          text: async () => {
+            throw Object.assign(new Error("EACCES: permission denied"), {
+              code: "EACCES",
+            });
+          },
+        });
+      }) as typeof Bun.file
+    );
+
+    let matches: Array<{ file: string }> = [];
+
+    const loaded = makeLoadedAdr({
+      rules: {
+        "grep-unreadable": {
+          description: "Test grepFiles with an unreadable match",
+          async check(ctx) {
+            matches = await ctx.grepFiles(/hello/u, "src/**/*.ts");
+          },
+        },
+      },
+    });
+
+    try {
+      const result = await runChecks(tempDir, [loaded]);
+      expect(result.results[0].error).toBeUndefined();
+    } finally {
+      fileSpy.mockRestore();
+    }
+    expect(matches.map((m) => m.file)).toEqual(["src/a.ts"]);
   });
 });

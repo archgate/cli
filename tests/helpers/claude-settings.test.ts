@@ -144,6 +144,19 @@ describe("configureClaudeSettings", () => {
     expect(content.permissions?.allow).toContain("Skill(archgate:architect)");
   });
 
+  test("starts fresh when the existing file is not valid JSON", async () => {
+    const claudeDir = join(tempDir, ".claude");
+    mkdirSync(claudeDir, { recursive: true });
+    await Bun.write(join(claudeDir, "settings.local.json"), "{ not json");
+
+    await configureClaudeSettings(tempDir);
+
+    const content = ClaudeSettingsSchema.parse(
+      JSON.parse(await Bun.file(join(claudeDir, "settings.local.json")).text())
+    );
+    expect(content.permissions?.allow).toContain("Skill(archgate:architect)");
+  });
+
   test("returns correct absolute path", async () => {
     const settingsPath = await configureClaudeSettings(tempDir);
 

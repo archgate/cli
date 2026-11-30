@@ -170,6 +170,29 @@ describe("buildIdMap", () => {
     expect(result[1].newId).toBe("SEC-001");
     expect(result[2].newId).toBe("ARCH-002");
   });
+
+  test("falls back to ARCH when an ADR has no domain", () => {
+    const adrs: AdrToImport[] = [
+      {
+        sourcePath: "/tmp/a.md",
+        rulesPath: null,
+        originalId: "TP-001",
+        title: "No domain",
+        source: "packs/test",
+      },
+      {
+        sourcePath: "/tmp/b.md",
+        rulesPath: null,
+        originalId: "TP-002",
+        title: "Empty domain",
+        domain: "",
+        source: "packs/test",
+      },
+    ];
+
+    const result = buildIdMap(adrs, tempDir, { "": "EMPTY" });
+    expect(result.map((m) => m.newId)).toEqual(["ARCH-001", "ARCH-002"]);
+  });
 });
 
 describe("updateImportsManifest", () => {

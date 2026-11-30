@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Archgate
-import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+import { describe, expect, test, beforeEach, afterEach, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -448,6 +448,21 @@ describe("telemetry", () => {
 
       // Flush with no pending events — should resolve quickly to undefined.
       expect(flushTelemetry()).resolves.toBeUndefined();
+    });
+
+    test("swallows a client shutdown failure", async () => {
+      const { initTelemetry, flushTelemetry, _getClient } =
+        await import("../../src/helpers/telemetry");
+      await initTelemetry();
+      const client = _getClient();
+      if (!client) throw new TypeError("telemetry client was not created");
+      const shutdownSpy = spyOn(client, "shutdown").mockRejectedValue(
+        new Error("PostHog shutdown failed")
+      );
+
+      // A propagated failure would reject here and fail the test.
+      await flushTelemetry(100);
+      expect(shutdownSpy).toHaveBeenCalledTimes(1);
     });
 
     test("is a no-op when not initialized", async () => {

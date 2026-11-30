@@ -334,6 +334,22 @@ describe("import action handler", () => {
     expect(sortedAdrs[1].newId).toMatch(/^ARCH-\d{3}$/u);
   });
 
+  test("--dry-run --json with every ADR excluded prints an empty preview", async () => {
+    scaffoldProject();
+    scaffoldUpstreamPack();
+    process.chdir(tempDir);
+    await makeProgram().parseAsync([
+      ...BASE_ARGS,
+      "--dry-run",
+      "--json",
+      "packs/test-pack",
+      "--exclude",
+      "TP-001,TP-002",
+    ]);
+    const parsed = DryRunJsonSchema.parse(JSON.parse(allOutput()));
+    expect(parsed).toEqual({ dryRun: true, adrs: [] });
+  });
+
   test("--yes imports ADR files, remaps IDs, and assigns sequential numbers", async () => {
     scaffoldProject();
     scaffoldUpstreamPack();

@@ -223,6 +223,26 @@ export default {
     expect(blocked.value.violations[0].line).toBe(1);
   });
 
+  test("surfaces the first inner error of an AggregateError thrown at import", async () => {
+    writeSampleAdr();
+    writeRulesTs(`/// <reference path="../rules.d.ts" />
+
+throw new AggregateError(
+  [new Error("first inner failure"), new Error("second inner failure")],
+  "outer"
+);
+
+export default {
+  rules: {},
+} satisfies RuleSet;
+`);
+
+    const blocked = await loadBlocked();
+
+    expect(blocked.value.error).toContain("first inner failure");
+    expect(blocked.value.error).not.toContain("second inner failure");
+  });
+
   test("blocks a rule file that rejects a non-Error value at import time", async () => {
     writeSampleAdr();
     writeRulesTs(`/// <reference path="../rules.d.ts" />

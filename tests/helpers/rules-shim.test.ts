@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Archgate
-import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+import { describe, expect, test, beforeEach, afterEach, spyOn } from "bun:test";
 import {
   mkdtempSync,
   rmSync,
@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import * as fsRead from "../../src/helpers/fs-read";
 import {
   generateRulesDts,
   generateRulesTemplate,
@@ -166,6 +167,22 @@ describe("rules-shim", () => {
     await ensureRulesShim(tempDir);
 
     const content = await Bun.file(dtsPath).text();
+    expect(content).toContain("declare interface RuleContext");
+  });
+
+  test("ensureRulesShim rewrites a shim it cannot read back", async () => {
+    const readSpy = spyOn(fsRead, "readTextIfExists").mockRejectedValue(
+      Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" })
+    );
+    try {
+      await ensureRulesShim(tempDir);
+    } finally {
+      readSpy.mockRestore();
+    }
+
+    const content = await Bun.file(
+      join(tempDir, ".archgate", "rules.d.ts")
+    ).text();
     expect(content).toContain("declare interface RuleContext");
   });
 

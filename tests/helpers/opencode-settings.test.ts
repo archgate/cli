@@ -131,6 +131,19 @@ describe("configureOpencodeSettings", () => {
     expect(content.model).toBe("anthropic/claude-sonnet-4-5");
   });
 
+  test("starts fresh when the existing file is not valid JSON", async () => {
+    const configDir = join(tempDir, "opencode");
+    mkdirSync(configDir, { recursive: true });
+    await Bun.write(join(configDir, "opencode.json"), "{ not json");
+
+    await configureOpencodeSettings();
+
+    const content = WrittenConfigSchema.parse(
+      await Bun.file(join(configDir, "opencode.json")).json()
+    );
+    expect(content.default_agent).toBe("archgate-developer");
+  });
+
   test("creates parent directories when missing", async () => {
     // XDG_CONFIG_HOME points to tempDir; opencode/ subdirectory does not exist
     const configPath = await configureOpencodeSettings();

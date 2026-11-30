@@ -128,6 +128,20 @@ describe("git-files", () => {
       const ref = await detectBaseRef(tempDir);
       expect(ref).toBe("origin/trunk");
     });
+
+    test("falls back to an origin tracking branch when origin/HEAD is unset", async () => {
+      await git(["init", "--initial-branch=trunk"], tempDir);
+      await git(["config", "user.email", "test@test.com"], tempDir);
+      await git(["config", "user.name", "Test"], tempDir);
+      writeFileSync(join(tempDir, "file.ts"), "export const x = 1;");
+      await git(["add", "file.ts"], tempDir);
+      await git(["commit", "-m", "init"], tempDir);
+      // A fetched remote-tracking branch without `origin/HEAD`; no network needed.
+      await git(["update-ref", "refs/remotes/origin/main", "HEAD"], tempDir);
+
+      const ref = await detectBaseRef(tempDir);
+      expect(ref).toBe("origin/main");
+    });
   });
 
   describe("resolveBaseRef", () => {

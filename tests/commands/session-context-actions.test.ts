@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { Command } from "@commander-js/extra-typings";
 
 import { registerSessionContextCommand } from "../../src/commands/session-context";
+import * as exitModule from "../../src/helpers/exit";
 import * as auto from "../../src/helpers/session-context-auto";
 import { UserError } from "../../src/helpers/user-error";
 import { restoreEnv, safeRmSync } from "../test-utils";
@@ -279,6 +280,52 @@ describe("session-context action handlers", () => {
 
       await runExpectingExit("show", "sess-1");
       expect(exitSpy).toHaveBeenCalledWith(2);
+    });
+  });
+
+  // The `return` after `exitWith` guards against printing a transcript when
+  // the exit is intercepted (exitWith is stubbed to resolve here).
+  describe("after a failed read the handlers stop at the exit", () => {
+    let exitWithSpy: Mock<typeof exitModule.exitWith>;
+
+    beforeEach(() => {
+      exitWithSpy = spyOn(exitModule, "exitWith").mockImplementation(
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stand-in for a Promise<never> that resolves so the code after it runs
+        (async () => {
+          // Returns instead of exiting.
+        }) as unknown as typeof exitModule.exitWith
+      );
+    });
+
+    afterEach(() => {
+      exitWithSpy.mockRestore();
+    });
+
+    test("current session", async () => {
+      readSpy.mockResolvedValue({ ok: false, error: "No session files found" });
+
+      await run();
+      expect(exitWithSpy).toHaveBeenCalledWith(1);
+      expect(logSpy).not.toHaveBeenCalled();
+    });
+
+    test("list", async () => {
+      listSpy.mockResolvedValue({ ok: false, error: "No opencode database" });
+
+      await run("list");
+      expect(exitWithSpy).toHaveBeenCalledWith(1);
+      expect(logSpy).not.toHaveBeenCalled();
+    });
+
+    test("show", async () => {
+      readByIdSpy.mockResolvedValue({
+        ok: false,
+        error: "Session not found: nope",
+      });
+
+      await run("show", "nope");
+      expect(exitWithSpy).toHaveBeenCalledWith(1);
+      expect(logSpy).not.toHaveBeenCalled();
     });
   });
 });

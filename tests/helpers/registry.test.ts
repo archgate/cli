@@ -333,6 +333,18 @@ describe("detectTarget", () => {
     }
   });
 
+  test("omits the pack list when the official registry has no packs", async () => {
+    tempDir = mkdtempSync(join(tmpdir(), "archgate-registry-test-"));
+
+    const message = await rejectionMessage(
+      detectTarget(tempDir, "packs/nonexistent", "official")
+    );
+
+    expect(message).toBe(
+      'Pack "nonexistent" not found in the official registry.'
+    );
+  });
+
   test("skips registry entries that cannot be stat'ed when listing packs", async () => {
     tempDir = mkdtempSync(join(tmpdir(), "archgate-registry-test-"));
     const packsDir = join(tempDir, "packs");

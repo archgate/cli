@@ -20,6 +20,7 @@ import {
   _getExitState,
   _resetExitState,
 } from "../../src/helpers/exit";
+import * as sentryMod from "../../src/helpers/sentry";
 import * as telemetryMod from "../../src/helpers/telemetry";
 import { UserError } from "../../src/helpers/user-error";
 import { rejectionMessage, restoreEnv } from "../test-utils";
@@ -207,6 +208,38 @@ describe("exit helper", () => {
         outcome: "cancelled",
         error_kind: "user_abort",
       });
+    });
+
+    test("still exits when recording the completion throws", async () => {
+      beginCommand("check");
+      trackSpy.mockImplementation(() => {
+        throw new Error("telemetry exploded");
+      });
+
+      expect(await rejectionMessage(exitWith(1))).toBe("process.exit");
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    test("still exits when flushing telemetry or Sentry fails", async () => {
+      const flushTelemetrySpy = spyOn(
+        telemetryMod,
+        "flushTelemetry"
+      ).mockRejectedValue(new Error("flush exploded"));
+      const flushSentrySpy = spyOn(sentryMod, "flushSentry").mockImplementation(
+        async () => {
+          // Sentry flush succeeds; only telemetry fails here.
+        }
+      );
+      try {
+        beginCommand("check");
+
+        expect(await rejectionMessage(exitWith(0))).toBe("process.exit");
+        expect(flushTelemetrySpy).toHaveBeenCalledTimes(1);
+        expect(exitSpy).toHaveBeenCalledWith(0);
+      } finally {
+        flushSentrySpy.mockRestore();
+        flushTelemetrySpy.mockRestore();
+      }
     });
 
     test("falls back to the 'root' command name when none was begun", async () => {
