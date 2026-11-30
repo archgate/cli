@@ -183,6 +183,12 @@ describe("sentry", () => {
       };
 
       expect(beforeSend?.(event, {})).toBe(event);
+      // An exception entry with a type but no message is kept too.
+      const typeOnly = {
+        type: undefined,
+        exception: { values: [{ type: "TypeError" }] },
+      };
+      expect(beforeSend?.(typeOnly, {})).toBe(typeOnly);
       // An event with no exception at all also survives.
       expect(
         beforeSend?.({ type: undefined, message: "just a log" }, {})
@@ -206,6 +212,27 @@ describe("sentry", () => {
         expect(captureCalls).toBe(1);
       } finally {
         client.captureException = original;
+      }
+    });
+
+    test("addBreadcrumb swallows a failing client", async () => {
+      const client = await initAndGetClient();
+      const original = client.getOptions.bind(client);
+      const { addBreadcrumb } = await import("../../src/helpers/sentry");
+      let optionReads = 0;
+      try {
+        // The SDK reads the client's options to apply beforeBreadcrumb.
+        client.getOptions = () => {
+          optionReads++;
+          throw new Error("options exploded");
+        };
+
+        expect(() => {
+          addBreadcrumb("command", "Running: check");
+        }).not.toThrow();
+        expect(optionReads).toBeGreaterThan(0);
+      } finally {
+        client.getOptions = original;
       }
     });
 

@@ -15,6 +15,7 @@ import { Command } from "@commander-js/extra-typings";
 import { registerPluginUrlCommand } from "../../../src/commands/plugin/url";
 import * as editorDetect from "../../../src/helpers/editor-detect";
 import {
+  buildCodexMarketplaceUrl,
   buildCursorMarketplaceUrl,
   buildMarketplaceUrl,
   buildVscodeMarketplaceUrl,
@@ -119,6 +120,16 @@ describe("plugin url action handler", () => {
       .map((c: unknown[]) => String(c[0]))
       .join("\n");
     expect(output).toBe(buildVscodeMarketplaceUrl());
+  });
+
+  test("--editor codex prints the Codex marketplace URL", async () => {
+    const program = makeProgram();
+    await program.parseAsync(["node", "test", "url", "--editor", "codex"]);
+
+    const output = logSpy.mock.calls
+      .map((c: unknown[]) => String(c[0]))
+      .join("\n");
+    expect(output).toBe(buildCodexMarketplaceUrl());
   });
 
   test("--editor opencode prints authenticated install message", async () => {

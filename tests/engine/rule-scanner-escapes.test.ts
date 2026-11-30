@@ -40,6 +40,12 @@ describe("rule sandbox escapes", () => {
       expect(violations).toHaveLength(1);
       expect(violations[0].line).toBe(2);
     });
+
+    // A non-string literal names no module, so there is nothing to check
+    // against the allowlist; the import simply fails when the rule runs.
+    test("does not flag a non-string literal specifier", () => {
+      expect(scanRuleSource(`const m = await import(42);`)).toEqual([]);
+    });
   });
 
   // A module does not have to be a known-dangerous builtin to be arbitrary

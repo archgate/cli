@@ -281,6 +281,26 @@ describe("repo helper", () => {
       }
     });
 
+    test("leaves repoId null when the remote URL cannot be parsed", async () => {
+      const tempDir = mkdtempSync(join(tmpdir(), "archgate-repo-badremote-"));
+      try {
+        await git(["init", "--initial-branch=main"], tempDir);
+        await git(["remote", "add", "origin", "not a url"], tempDir);
+
+        process.chdir(tempDir);
+        _resetRepoContextCache();
+        const ctx = await getRepoContext();
+
+        expect(ctx.isGit).toBe(true);
+        expect(ctx.remoteUrl).toBe("not a url");
+        expect(ctx.host).toBeNull();
+        expect(ctx.repoId).toBeNull();
+      } finally {
+        process.chdir(originalCwd);
+        safeRmSync(tempDir);
+      }
+    });
+
     test("returns an empty context when git cannot be spawned", async () => {
       const spawnSpy = spyOn(Bun, "spawn").mockImplementation(() => {
         throw new Error("spawn unavailable");

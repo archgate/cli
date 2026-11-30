@@ -342,6 +342,43 @@ describe("adr sync command", () => {
     expect(manifest.imports[0].importedAt).not.toBe("2025-01-01T00:00:00.000Z");
   });
 
+  test("--yes with a source filter only refreshes matching timestamps", async () => {
+    scaffold();
+    process.chdir(tempDir);
+    writeLocal("ARCH-001-test.md", adr("ARCH-001", "Old."));
+    writeManifest(tempDir, [
+      {
+        source: "packs/typescript-strict",
+        importedAt: "2025-01-01T00:00:00.000Z",
+        adrIds: ["ARCH-001"],
+      },
+      {
+        source: "packs/other-pack",
+        importedAt: "2025-01-01T00:00:00.000Z",
+        adrIds: ["ARCH-002"],
+      },
+    ]);
+    useMocks("packs/typescript-strict");
+    scaffoldUpstream(upstreamDir, "packs/typescript-strict", [
+      { filename: "ARCH-001-test.md", content: adr("ARCH-001", "New.") },
+    ]);
+    await run("--yes", "packs/typescript-strict");
+    // Bun.write in saveImportsManifest is not awaited — yield to let it flush
+    await Bun.sleep(50);
+    const manifest = ImportsManifestSchema.parse(
+      JSON.parse(
+        readFileSync(join(tempDir, ".archgate", "imports.json"), "utf-8")
+      )
+    );
+    const bySource = new Map(
+      manifest.imports.map((e) => [e.source, e.importedAt])
+    );
+    expect(bySource.get("packs/typescript-strict")).not.toBe(
+      "2025-01-01T00:00:00.000Z"
+    );
+    expect(bySource.get("packs/other-pack")).toBe("2025-01-01T00:00:00.000Z");
+  });
+
   // Error handling
   test("clone failure logs warning and continues with others", async () => {
     scaffold();

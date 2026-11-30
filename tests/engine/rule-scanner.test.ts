@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Archgate
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import {
   scanImportedRuleSource,
@@ -228,6 +228,23 @@ describe("scanRuleSource", () => {
       expect(violations).toHaveLength(1);
       expect(violations[0].message).toContain("Parse error");
       expect(violations[0].line).toBe(1);
+    });
+
+    test("stringifies a non-Error value thrown by the transpiler", () => {
+      const transformSpy = spyOn(
+        Bun.Transpiler.prototype,
+        "transformSync"
+      ).mockImplementation(() => {
+        // oxlint-disable-next-line no-throw-literal, typescript/only-throw-error -- exercising a non-Error throw
+        throw "transpiler exploded";
+      });
+      try {
+        const violations = scanRuleSource(`export const ok = 1;`);
+        expect(violations).toHaveLength(1);
+        expect(violations[0].message).toBe("Parse error: transpiler exploded");
+      } finally {
+        transformSpy.mockRestore();
+      }
     });
 
     test("returns violation for completely broken TypeScript", () => {

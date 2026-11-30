@@ -201,6 +201,44 @@ describe("upgrade action handler (upgrade flow)", () => {
     expect(errOutput).toContain("Failed to fetch release info");
   });
 
+  // The `return` after `exitWith` keeps the upgrade from continuing when the
+  // exit is intercepted (exitWith is stubbed to resolve here).
+  describe("stops at the exit when exitWith returns", () => {
+    beforeEach(() => {
+      exitSpy.mockImplementation(
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- stand-in for a Promise<never> that resolves so the code after it runs
+        (async () => {
+          // Returns instead of exiting.
+        }) as unknown as typeof exitModule.exitWith
+      );
+    });
+
+    test("already up-to-date", async () => {
+      const pkg = await import("../../package.json");
+      fetchVersionSpy.mockResolvedValue(`v${pkg.default.version}`);
+
+      await makeProgram().parseAsync(["node", "test", "upgrade"]);
+      expect(exitSpy).toHaveBeenCalledWith(0);
+      expect(downloadSpy).not.toHaveBeenCalled();
+    });
+
+    test("no release info", async () => {
+      fetchVersionSpy.mockResolvedValue(null);
+
+      await makeProgram().parseAsync(["node", "test", "upgrade"]);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(downloadSpy).not.toHaveBeenCalled();
+    });
+
+    test("unsupported platform", async () => {
+      getArtifactSpy.mockReturnValue(null);
+
+      await makeProgram().parseAsync(["node", "test", "upgrade"]);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(downloadSpy).not.toHaveBeenCalled();
+    });
+  });
+
   // -- Binary upgrade error paths --
 
   test("unsupported platform exits 1", async () => {

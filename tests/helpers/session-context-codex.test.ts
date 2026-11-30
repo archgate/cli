@@ -245,6 +245,32 @@ describe("Codex session reader", () => {
     });
   });
 
+  test("keeps a head with no line break whole", async () => {
+    const file = join(codexHome, "one-line.jsonl.zst");
+    mkdirSync(codexHome, { recursive: true });
+    const line = meta("id-one", PROJECT).trimEnd();
+    await Bun.write(file, Bun.zstdCompressSync(Buffer.from(line)));
+
+    expect(await readCompressedHead(Bun.file(file))).toBe(line);
+  });
+
+  test("stops at the line budget without trimming the last line", async () => {
+    const file = join(codexHome, "many-lines.jsonl.zst");
+    mkdirSync(codexHome, { recursive: true });
+    const lines = Array.from({ length: 80 }, (_, i) =>
+      event("user_message", `turn ${i}`)
+    ).join("");
+    await Bun.write(
+      file,
+      Bun.zstdCompressSync(Buffer.from(meta("id-many", PROJECT) + lines))
+    );
+
+    const head = await readCompressedHead(Bun.file(file));
+
+    expect(head.endsWith("\n")).toBe(true);
+    expect(head.split("\n").length - 1).toBeGreaterThanOrEqual(50);
+  });
+
   test("ignores response_item lines that repeat the same turns", async () => {
     // Rollouts carry the conversation twice; counting both would duplicate it.
     const responseItem = `${JSON.stringify({

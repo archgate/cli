@@ -54,6 +54,14 @@ describe("renderMarkdownForTerminal", () => {
       expect(out).toContain("docs");
       expect(out).toContain("(https://cli.archgate.dev)");
     });
+
+    test("labels an image by its alt text", () => {
+      expect(render("![diagram](arch.png)")).toContain("[image: diagram]");
+    });
+
+    test("labels an image with no alt text by its source", () => {
+      expect(render("![](arch.png)")).toContain("[image: arch.png]");
+    });
   });
 
   describe("tables", () => {

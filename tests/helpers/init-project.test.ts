@@ -181,6 +181,39 @@ describe("initProject", () => {
     ).toBe("off");
   });
 
+  test("adds the override to a linter config that is not a JSON object", async () => {
+    await Bun.write(join(tempDir, ".oxlintrc.json"), "[]");
+    await initProject(tempDir);
+
+    // Narrowing an unvalidated JSON.parse result to the fields this test reads.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const config = (await Bun.file(
+      join(tempDir, ".oxlintrc.json")
+    ).json()) as unknown as LinterOverrideConfig;
+    expect(config.overrides).toHaveLength(1);
+    expect(config.overrides![0].files).toEqual([".archgate/adrs/*.rules.ts"]);
+  });
+
+  test("appends to the linter config's existing overrides", async () => {
+    await Bun.write(
+      join(tempDir, ".oxlintrc.json"),
+      JSON.stringify({
+        overrides: [{ files: ["scripts/**"], rules: { "no-console": "off" } }],
+      })
+    );
+    await initProject(tempDir);
+
+    // Narrowing an unvalidated JSON.parse result to the fields this test reads.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+    const config = (await Bun.file(
+      join(tempDir, ".oxlintrc.json")
+    ).json()) as unknown as LinterOverrideConfig;
+    expect(config.overrides!.map((o) => o.files)).toEqual([
+      ["scripts/**"],
+      [".archgate/adrs/*.rules.ts"],
+    ]);
+  });
+
   test("adds eslintrc override for triple-slash-reference", async () => {
     await Bun.write(join(tempDir, ".eslintrc.json"), '{"rules":{}}');
     await initProject(tempDir);

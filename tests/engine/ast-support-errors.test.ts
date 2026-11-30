@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Archgate
 import { describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import * as os from "node:os";
 import { join } from "node:path";
@@ -123,6 +124,20 @@ describe("writeTempSourceFile", () => {
     } finally {
       tmpdirSpy.mockRestore();
       rmSync(sandbox, { recursive: true, force: true });
+    }
+  });
+
+  test("cleanup swallows a failure to remove the temp dir", () => {
+    const { path, cleanup } = writeTempSourceFile("print(1)", ".py");
+    const rmSpy = spyOn(fs, "rmSync").mockImplementation(() => {
+      throw Object.assign(new Error("busy"), { code: "EBUSY" });
+    });
+    try {
+      expect(cleanup).not.toThrow();
+      expect(rmSpy).toHaveBeenCalled();
+    } finally {
+      rmSpy.mockRestore();
+      rmSync(join(path, ".."), { recursive: true, force: true });
     }
   });
 });

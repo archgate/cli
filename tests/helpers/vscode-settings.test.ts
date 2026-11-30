@@ -224,6 +224,23 @@ describe("addMarketplaceToUserSettings", () => {
     ]);
   });
 
+  test("starts fresh when the existing file cannot be parsed", async () => {
+    const path = await settingsPath();
+    mkdirSync(join(path, ".."), { recursive: true });
+    await Bun.write(path, "{{ not json");
+
+    await addMarketplaceToUserSettings(URL);
+
+    const content = VscodeSettingsSchema.parse(
+      JSON.parse(await Bun.file(path).text())
+    );
+    expect(content["chat.plugins.marketplaces"]).toEqual([
+      "github/copilot-plugins",
+      "github/awesome-copilot",
+      URL,
+    ]);
+  });
+
   test("deduplicates when key already exists", async () => {
     const path = await settingsPath();
     mkdirSync(join(path, ".."), { recursive: true });

@@ -10,6 +10,7 @@ import {
   test,
   type Mock,
 } from "bun:test";
+import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -358,6 +359,24 @@ describe("plugin-install", () => {
       expect(spawnSpy).toHaveBeenCalledTimes(1);
       const callArgs = spawnSpy.mock.calls[0][0];
       expect(callArgs).toContain("--install-extension");
+    });
+
+    test("still succeeds when the downloaded vsix cannot be removed", async () => {
+      mockResolveCommand.mockImplementation(async () => "code");
+      mockFetch(200, new ArrayBuffer(64));
+      spawnSpy.mockImplementation(() => fakeSpawnResult(0));
+      const unlinkSpy = spyOn(fs, "unlinkSync").mockImplementation(() => {
+        throw Object.assign(new Error("EBUSY: resource busy"), {
+          code: "EBUSY",
+        });
+      });
+      try {
+        await installVscodeExtension("test-token");
+
+        expect(unlinkSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        unlinkSpy.mockRestore();
+      }
     });
 
     test("throws with vsix path when code CLI fails", async () => {

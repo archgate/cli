@@ -20,6 +20,7 @@ import {
   isWindows,
   resolveCommand,
   getWindowsHomeDirFromWSL,
+  toWindowsPath,
   _resetAllCaches,
 } from "../../src/helpers/platform";
 import { restoreEnv } from "../test-utils";
@@ -213,6 +214,32 @@ describe("getWindowsHomeDirFromWSL in simulated WSL", () => {
 
     expect(await getWindowsHomeDirFromWSL()).toBe(expected);
   });
+
+  // [label, wslpath stdout, wslpath exit code, result]
+  const toWindowsCases = [
+    ["converts the path wslpath prints", "C:\\Users\r\n", 0, "C:\\Users"],
+    ["returns null when wslpath exits non-zero", "", 1, null],
+    ["returns null when wslpath prints nothing", "  \n", 0, null],
+  ] as const;
+
+  test.each(toWindowsCases)(
+    "toWindowsPath %s",
+    async (_label, stdout, exitCode, expected) => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+      spawnSpy.mockImplementation((() => ({
+        stdout,
+        stderr: "",
+        exited: Promise.resolve(exitCode),
+      })) as unknown as typeof Bun.spawn);
+
+      expect(await toWindowsPath("/mnt/c/Users")).toBe(expected);
+      expect(spawnSpy.mock.calls[0]?.[0]).toEqual([
+        "wslpath",
+        "-w",
+        "/mnt/c/Users",
+      ]);
+    }
+  );
 
   test("caches the resolved home across calls", async () => {
     stubCmdExe("C:\\Users\\simulated\r\n", 0);

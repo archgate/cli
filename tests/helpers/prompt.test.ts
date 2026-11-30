@@ -23,6 +23,9 @@ describe("withPromptFix", () => {
     async () => {
       await withPromptFix(async () => {});
       expect(process.stdout.write.name).toBe("patchedWrite");
+      // Every other property passes through to the original write.
+      // oxlint-disable-next-line typescript/unbound-method
+      expect(process.stdout.write.call).toBe(Function.prototype.call);
     }
   );
 

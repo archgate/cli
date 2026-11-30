@@ -112,6 +112,21 @@ describe("detectStack — frameworks", () => {
       framework: "tanstack-form",
     },
     {
+      name: "TanStack Table",
+      setup: packageJsonWith({ "@tanstack/react-table": "^8" }),
+      framework: "tanstack-table",
+    },
+    {
+      name: "Headless UI",
+      setup: packageJsonWith({ "@headlessui/react": "^2" }),
+      framework: "headless-ui",
+    },
+    {
+      name: "Radix UI",
+      setup: packageJsonWith({ "@radix-ui/react-slot": "^1" }),
+      framework: "radix",
+    },
+    {
       name: "FastAPI from requirements.txt",
       setup: (dir) => {
         writeFileSync(join(dir, "requirements.txt"), "fastapi>=0.100\n");

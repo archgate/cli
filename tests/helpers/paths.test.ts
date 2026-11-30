@@ -7,9 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  codexHomeDir,
   currentDir,
   findProjectRoot,
   internalPath,
+  piAgentDir,
   requireProjectRoot,
   tryCurrentDir,
 } from "../../src/helpers/paths";
@@ -137,6 +139,43 @@ describe("internalPath", () => {
       }
     }
   );
+});
+
+describe("editor home directories", () => {
+  let saved: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    saved = {
+      HOME: Bun.env.HOME,
+      CODEX_HOME: Bun.env.CODEX_HOME,
+      PI_CODING_AGENT_DIR: Bun.env.PI_CODING_AGENT_DIR,
+    };
+    Bun.env.HOME = join("/srv", "someone");
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(saved)) restoreEnv(key, value);
+  });
+
+  test("codexHomeDir defaults to ~/.codex", () => {
+    delete Bun.env.CODEX_HOME;
+    expect(codexHomeDir()).toBe(join("/srv", "someone", ".codex"));
+  });
+
+  test("codexHomeDir honors CODEX_HOME", () => {
+    Bun.env.CODEX_HOME = join("/opt", "codex");
+    expect(codexHomeDir()).toBe(join("/opt", "codex"));
+  });
+
+  test("piAgentDir defaults to ~/.pi/agent", () => {
+    delete Bun.env.PI_CODING_AGENT_DIR;
+    expect(piAgentDir()).toBe(join("/srv", "someone", ".pi", "agent"));
+  });
+
+  test("piAgentDir honors PI_CODING_AGENT_DIR", () => {
+    Bun.env.PI_CODING_AGENT_DIR = join("/opt", "pi");
+    expect(piAgentDir()).toBe(join("/opt", "pi"));
+  });
 });
 
 /** The error libuv raises from `process.cwd()` once the directory is deleted. */
