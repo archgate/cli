@@ -106,11 +106,21 @@ describe("telemetry-throttle", () => {
       await consumeThrottle("repo:a", T0 + 1);
       // A directory at the temp-file path makes the next write fail while
       // the existing state still reads.
-      mkdirSync(`${stateFile()}.${process.pid}.tmp`);
+      const blocker = `${stateFile()}.${process.pid}.tmp`;
+      mkdirSync(blocker);
 
+      // Sent, but the skip already on disk is left for the next saved event.
       expect(await consumeThrottle("repo:a", T0 + 2)).toEqual({
         send: true,
-        runsSinceLastEvent: 1,
+        runsSinceLastEvent: 0,
+      });
+
+      // Once writes work again, the earlier skip is reported exactly once.
+      rmSync(blocker, { recursive: true });
+      expect((await consumeThrottle("repo:a", T0 + 3)).send).toBe(false);
+      expect(await consumeThrottle("repo:a", T0 + THROTTLE_WINDOW_MS)).toEqual({
+        send: true,
+        runsSinceLastEvent: 2,
       });
     });
 

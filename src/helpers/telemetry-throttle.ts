@@ -116,10 +116,12 @@ async function decide(key: string, now: number): Promise<ThrottleDecision> {
     if (now - v.lastSentAt > ENTRY_TTL_MS) delete state[k];
   }
 
-  // A skip whose count could not be saved would vanish: send instead.
+  // A skip whose count could not be saved would vanish: send instead. The
+  // earlier skips stay in the file for the next saved event, so report none
+  // here to avoid counting them twice.
   const saved = await writeState(state);
   if (!saved && !decision.send) {
-    return { send: true, runsSinceLastEvent: priorSkips };
+    return { send: true, runsSinceLastEvent: 0 };
   }
   return decision;
 }
