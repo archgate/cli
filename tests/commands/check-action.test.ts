@@ -98,7 +98,7 @@ describe("check action handler", () => {
   let reportCISpy: Mock<typeof reporterModule.reportCI>;
   let reportSarifSpy: Mock<typeof reporterModule.reportSarif>;
   let detectStackSpy: Mock<typeof stackDetectModule.detectStack>;
-  let trackCheckResultSpy: Mock<typeof telemetryModule.trackCheckResult>;
+  let recordCheckResultSpy: Mock<typeof telemetryModule.recordCheckResult>;
   let originalIsTTY: boolean | undefined;
 
   beforeEach(() => {
@@ -143,9 +143,9 @@ describe("check action handler", () => {
       runtimes: ["bun"],
       frameworks: [],
     });
-    trackCheckResultSpy = spyOn(
+    recordCheckResultSpy = spyOn(
       telemetryModule,
-      "trackCheckResult"
+      "recordCheckResult"
     ).mockImplementation(() => {});
 
     // Ensure TTY mode for predictable output format detection
@@ -170,7 +170,7 @@ describe("check action handler", () => {
     reportCISpy.mockRestore();
     reportSarifSpy.mockRestore();
     detectStackSpy.mockRestore();
-    trackCheckResultSpy.mockRestore();
+    recordCheckResultSpy.mockRestore();
     Object.defineProperty(process.stdout, "isTTY", {
       value: originalIsTTY,
       configurable: true,
@@ -437,13 +437,13 @@ describe("check action handler", () => {
 
   // -- Telemetry --
 
-  test("trackCheckResult is called with summary data", async () => {
+  test("recordCheckResult is called with summary data", async () => {
     expect(makeProgram().parseAsync(["node", "test", "check"])).rejects.toThrow(
       "process.exit"
     );
 
-    expect(trackCheckResultSpy).toHaveBeenCalledTimes(1);
-    const data = trackCheckResultSpy.mock.calls[0][0];
+    expect(recordCheckResultSpy).toHaveBeenCalledTimes(1);
+    const data = recordCheckResultSpy.mock.calls[0][0];
     expect(data.total_rules).toBe(1);
     expect(data.passed).toBe(1);
     expect(data.failed).toBe(0);
@@ -456,7 +456,7 @@ describe("check action handler", () => {
       makeProgram().parseAsync(["node", "test", "check", "--output", "json"])
     ).rejects.toThrow("process.exit");
 
-    const data = trackCheckResultSpy.mock.calls[0][0];
+    const data = recordCheckResultSpy.mock.calls[0][0];
     expect(data.output_format).toBe("json");
   });
 
@@ -465,7 +465,7 @@ describe("check action handler", () => {
       makeProgram().parseAsync(["node", "test", "check", "--output", "github"])
     ).rejects.toThrow("process.exit");
 
-    const data = trackCheckResultSpy.mock.calls[0][0];
+    const data = recordCheckResultSpy.mock.calls[0][0];
     expect(data.output_format).toBe("github");
   });
 
@@ -474,7 +474,7 @@ describe("check action handler", () => {
       makeProgram().parseAsync(["node", "test", "check", "--output", "sarif"])
     ).rejects.toThrow("process.exit");
 
-    const data = trackCheckResultSpy.mock.calls[0][0];
+    const data = recordCheckResultSpy.mock.calls[0][0];
     expect(data.output_format).toBe("sarif");
   });
 
@@ -490,7 +490,7 @@ describe("check action handler", () => {
       ])
     ).rejects.toThrow("process.exit");
 
-    const data = trackCheckResultSpy.mock.calls[0][0];
+    const data = recordCheckResultSpy.mock.calls[0][0];
     expect(data.used_staged).toBe(true);
     expect(data.used_adr_filter).toBe(true);
   });
@@ -506,7 +506,7 @@ describe("check action handler", () => {
       "process.exit"
     );
 
-    const data = trackCheckResultSpy.mock.calls[0][0];
+    const data = recordCheckResultSpy.mock.calls[0][0];
     expect(data.languages).toEqual(["typescript", "python"]);
     expect(data.runtimes).toEqual(["bun", "node"]);
     expect(data.frameworks).toEqual(["react", "nextjs"]);
@@ -519,8 +519,8 @@ describe("check action handler", () => {
       "process.exit"
     );
 
-    expect(trackCheckResultSpy).toHaveBeenCalledTimes(1);
-    const data = trackCheckResultSpy.mock.calls[0][0];
+    expect(recordCheckResultSpy).toHaveBeenCalledTimes(1);
+    const data = recordCheckResultSpy.mock.calls[0][0];
     expect(data.languages).toBeUndefined();
     expect(data.runtimes).toBeUndefined();
     expect(data.frameworks).toBeUndefined();

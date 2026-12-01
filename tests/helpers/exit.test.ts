@@ -48,9 +48,9 @@ describe("exit helper", () => {
       expect(state.completionTracked).toBe(false);
     });
 
-    test("resets completion guard across consecutive invocations", () => {
+    test("resets completion guard across consecutive invocations", async () => {
       beginCommand("adr create");
-      finalizeCommand("adr create", 0, "success");
+      await finalizeCommand("adr create", 0, "success");
       expect(_getExitState().completionTracked).toBe(true);
 
       beginCommand("check");
@@ -60,23 +60,49 @@ describe("exit helper", () => {
   });
 
   describe("finalizeCommand", () => {
-    test("flips the completion guard once", () => {
+    test("flips the completion guard once", async () => {
       beginCommand("check");
-      finalizeCommand("check", 0, "success");
+      await finalizeCommand("check", 0, "success");
       expect(_getExitState().completionTracked).toBe(true);
 
       // Second call is a no-op — no way to assert "didn't send" without a mock,
       // but we at least verify the guard stays true.
-      finalizeCommand("check", 0, "success");
+      await finalizeCommand("check", 0, "success");
       expect(_getExitState().completionTracked).toBe(true);
     });
 
-    test("does not throw when called before beginCommand", () => {
+    test("a second call waits for the first event instead of returning early", async () => {
+      const { promise: gate, resolve: open } = Promise.withResolvers<void>();
+      const order: string[] = [];
+      const trackSpy = spyOn(
+        telemetryMod,
+        "trackCommandResult"
+      ).mockImplementation(async () => {
+        await gate;
+        order.push("event recorded");
+      });
+      try {
+        beginCommand("check");
+        const first = finalizeCommand("check", 0, "success");
+        // e.g. exitForBrokenPipe() racing the postAction finalizer
+        const second = finalizeCommand("check", 0, "cancelled").then(() => {
+          order.push("second returned");
+        });
+        open();
+        await Promise.all([first, second]);
+
+        expect(trackSpy).toHaveBeenCalledTimes(1);
+        expect(order).toEqual(["event recorded", "second returned"]);
+      } finally {
+        trackSpy.mockRestore();
+      }
+    });
+
+    test("does not throw when called before beginCommand", async () => {
       // The Commander postAction hook could race beginCommand if Commander
       // ever changes its lifecycle — finalizeCommand must degrade gracefully.
-      expect(() => {
-        finalizeCommand("", 0, "success");
-      }).not.toThrow();
+      await finalizeCommand("", 0, "success");
+      expect(_getExitState().completionTracked).toBe(true);
     });
   });
 
@@ -168,7 +194,7 @@ describe("exit helper", () => {
         throw new Error("process.exit");
       });
       trackSpy = spyOn(telemetryMod, "trackCommandResult").mockImplementation(
-        () => {}
+        async () => {}
       );
     });
 
@@ -257,7 +283,7 @@ describe("exit helper", () => {
       const trackSpy = spyOn(
         telemetryMod,
         "trackCommandResult"
-      ).mockImplementation(() => {});
+      ).mockImplementation(async () => {});
       try {
         beginCommand("adr list");
 

@@ -27,7 +27,7 @@ import {
 } from "../helpers/project-config";
 import { detectStack } from "../helpers/stack-detect";
 import { readStdinText } from "../helpers/stdin";
-import { trackCheckResult } from "../helpers/telemetry";
+import { recordCheckResult } from "../helpers/telemetry";
 
 const outputOption = new Option(
   "--output <format>",
@@ -181,8 +181,9 @@ export function registerCheckCommand(program: Command) {
         // Await stack detection (started in parallel with rule loading above).
         const stack = await stackPromise;
 
-        // Track aggregate check results (no file paths or violation content)
-        trackCheckResult({
+        // Record aggregate check results for the exit event (no file paths
+        // or violation content)
+        recordCheckResult({
           total_rules: summary.total,
           passed: summary.passed,
           failed: summary.failed,

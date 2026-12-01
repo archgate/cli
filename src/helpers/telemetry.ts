@@ -20,6 +20,7 @@ import type { RepoContext } from "./repo";
 import { getRepoContext } from "./repo";
 import { captureException } from "./sentry";
 import { getInstallId, isTelemetryEnabled } from "./telemetry-config";
+import { consumeThrottle, throttleKey } from "./telemetry-throttle";
 import { fetchWithUserAgent } from "./user-agent";
 
 // ---------------------------------------------------------------------------
@@ -194,8 +195,8 @@ export async function initTelemetry(): Promise<void> {
   distinctId = getInstallId();
 
   // Kick off the repo-context resolution in parallel with the dynamic SDK
-  // import. The caller awaits this whole function before `command_executed`
-  // is emitted (see PR #211) so the snapshot lands before the first event.
+  // import. The caller awaits this whole function before any event is
+  // emitted (see PR #211) so the snapshot lands before the first event.
   const repoContextPromise = getRepoContext()
     .then((ctx) => {
       repoContextSnapshot = ctx;
@@ -283,43 +284,75 @@ export function trackEvent(
 }
 
 /**
- * Track a CLI command invocation with the options used.
- * Option values are reduced to booleans/presence — no user data is sent.
+ * Properties of the current command, gathered during the run and sent as one
+ * `command_completed` event at exit by {@link trackCommandResult}.
  */
-export function trackCommand(
-  command: string,
-  options?: Record<string, unknown>
-): void {
-  trackEvent("command_executed", { command, ...options });
-}
+let pendingCommandProperties: Record<string, unknown> = {};
+let pendingCheckProperties: Record<string, unknown> | null = null;
 
 /**
- * Track command completion with exit code and duration.
- *
- * `extra` carries the outcome classification (`success` / `user_error` /
- * `internal_error` / `cancelled`) and an optional `error_kind` bucket. This
- * keeps the event shape uniform whether the command exits via the Commander
- * `postAction` hook (happy path) or via `exitWith()` (failure path).
+ * Record the command's options for the `command_completed` event sent at exit.
+ * Option values are reduced to booleans/presence — no user data is sent.
+ * Sends nothing by itself.
  */
-export function trackCommandResult(
+export function recordCommandOptions(options: Record<string, unknown>): void {
+  pendingCommandProperties = { ...options };
+}
+
+/** Exit codes whose `check` events may be throttled (pass / violations). */
+const THROTTLED_EXIT_CODES = new Set([0, 1]);
+
+/**
+ * Send the run's single `command_completed` event: command, options, exit code,
+ * duration, `extra` (outcome and `error_kind`) and, for `check`, the recorded
+ * aggregates. `check` runs exiting 0 or 1 are throttled per repo per hour
+ * (see `telemetry-throttle.ts`); other runs always send.
+ *
+ * @param now - Current time in ms for the throttle; injectable for tests.
+ */
+export async function trackCommandResult(
   command: string,
   exitCode: number,
   durationMs: number,
-  extra?: Record<string, unknown>
-): void {
-  trackEvent("command_completed", {
+  extra?: Record<string, unknown>,
+  now?: number
+): Promise<void> {
+  if (!initialized || !client) return;
+  if (isTestEnvironment()) return;
+
+  const properties: Record<string, unknown> = {
+    ...pendingCommandProperties,
     command,
     exit_code: exitCode,
     duration_ms: durationMs,
     ...extra,
-  });
+  };
+
+  if (command === "check") {
+    if (pendingCheckProperties)
+      Object.assign(properties, pendingCheckProperties);
+    if (THROTTLED_EXIT_CODES.has(exitCode)) {
+      // Never throws: file errors inside the throttle fall back to sending.
+      const decision = await consumeThrottle(
+        throttleKey(repoContextSnapshot?.repoId ?? null),
+        now
+      );
+      if (!decision.send) {
+        logDebug("Telemetry check event throttled");
+        return;
+      }
+      properties.runs_since_last_event = decision.runsSinceLastEvent;
+    }
+  }
+
+  trackEvent("command_completed", properties);
 }
 
 /**
- * Track the outcome of `archgate check`.
- * Captures aggregate counts — no file paths or violation content.
+ * Record the outcome of `archgate check` for the `command_completed` event sent at
+ * exit. Captures aggregate counts — no file paths or violation content.
  */
-export function trackCheckResult(properties: {
+export function recordCheckResult(properties: {
   total_rules: number;
   passed: number;
   failed: number;
@@ -343,7 +376,7 @@ export function trackCheckResult(properties: {
   /** Detected project frameworks (e.g. "nextjs", "react", "express") */
   frameworks?: string[];
 }): void {
-  trackEvent("check_completed", properties);
+  pendingCheckProperties = { ...properties };
 }
 
 export function trackInitResult(properties: {
@@ -497,6 +530,8 @@ export function _resetTelemetry(): void {
   distinctId = "";
   repoContextSnapshot = null;
   staticPropertiesSnapshot = null;
+  pendingCommandProperties = {};
+  pendingCheckProperties = null;
 }
 
 /** Get the PostHog client instance. For testing only. */

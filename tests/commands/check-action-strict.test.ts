@@ -78,7 +78,7 @@ describe("check action handler — zero-rule and strict branches", () => {
   let reportSarifSpy: Mock<typeof reporterModule.reportSarif>;
   let diagnosticsSpy: Mock<typeof adrSectionsModule.collectBriefingDiagnostics>;
   let detectStackSpy: Mock<typeof stackDetectModule.detectStack>;
-  let trackCheckResultSpy: Mock<typeof telemetryModule.trackCheckResult>;
+  let recordCheckResultSpy: Mock<typeof telemetryModule.recordCheckResult>;
   let originalIsTTY: boolean | undefined;
 
   beforeEach(() => {
@@ -122,9 +122,9 @@ describe("check action handler — zero-rule and strict branches", () => {
       runtimes: [],
       frameworks: [],
     });
-    trackCheckResultSpy = spyOn(
+    recordCheckResultSpy = spyOn(
       telemetryModule,
-      "trackCheckResult"
+      "recordCheckResult"
     ).mockImplementation(() => {});
 
     originalIsTTY = process.stdout.isTTY;
@@ -150,7 +150,7 @@ describe("check action handler — zero-rule and strict branches", () => {
     reportSarifSpy.mockRestore();
     diagnosticsSpy.mockRestore();
     detectStackSpy.mockRestore();
-    trackCheckResultSpy.mockRestore();
+    recordCheckResultSpy.mockRestore();
     Object.defineProperty(process.stdout, "isTTY", {
       value: originalIsTTY,
       configurable: true,

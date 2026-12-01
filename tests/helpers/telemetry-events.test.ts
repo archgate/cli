@@ -481,10 +481,9 @@ describe("telemetry events", () => {
   describe("trackEvent", () => {
     test("merges caller properties over the common ones", async () => {
       await telemetryModule.initTelemetry();
-      telemetryModule.trackCommand("check", { json: true });
+      telemetryModule.trackEvent("probe", { command: "check", json: true });
 
       const captured = fakeClient().captures.at(-1);
-      expect(captured?.event).toBe("command_executed");
       expect(captured?.properties.command).toBe("check");
       expect(captured?.properties.json).toBe(true);
       expect(captured?.distinctId).toBeString();

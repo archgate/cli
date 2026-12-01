@@ -174,4 +174,73 @@ describe("withRefreshLock heartbeat", () => {
       touchSpy.mockRestore();
     }
   });
+  test("keeps the holder's entry alive while a task outlasts staleMs", async () => {
+    const timings = { pollMs: 5, staleMs: 100, waitMs: 2_000 };
+    const order: string[] = [];
+    const first = withRefreshLock(
+      async () => {
+        order.push("first start");
+        await Bun.sleep(300);
+        order.push("first end");
+      },
+      lockDir,
+      timings
+    );
+    await Bun.sleep(20);
+    const second = withRefreshLock(
+      async () => {
+        order.push("second start");
+      },
+      lockDir,
+      timings
+    );
+    await Promise.all([first, second]);
+
+    // Without the keep-alive the waiter reaps the holder's entry after
+    // staleMs and runs while the first task is still working.
+    expect(order).toEqual(["first start", "first end", "second start"]);
+    expect(readdirSync(lockDir)).toEqual([]);
+  });
+  test("bounds the first wait when the wall clock stands still", async () => {
+    // A wall clock that never passes the entry's timestamp, as after a step
+    // backwards, must not hold the caller past `waitMs`.
+    const clock = spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      const started = performance.now();
+      const result = await withRefreshLock(async () => "ran", lockDir, {
+        waitMs: 50,
+      });
+
+      expect(result).toBe("ran");
+      expect(performance.now() - started).toBeLessThan(2_000);
+      expect(readdirSync(lockDir)).toEqual([]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  test("bounds the wait for a live holder when the wall clock steps back", async () => {
+    holderEntry();
+    const base = Date.now();
+    let calls = 0;
+    // Real time while filing and the first wait, then a step back of an hour
+    // once the caller is polling the live holder.
+    const clock = spyOn(Date, "now").mockImplementation(() => {
+      calls++;
+      return calls <= 2 ? base + calls : base - 3_600_000;
+    });
+    try {
+      const started = performance.now();
+      const result = await withRefreshLock(async () => "ran", lockDir, {
+        waitMs: 50,
+        pollMs: 5,
+      });
+
+      expect(result).toBe("ran");
+      expect(performance.now() - started).toBeLessThan(2_000);
+      // The caller withdrew its own entry; the live holder's stays.
+      expect(readdirSync(lockDir)).toEqual([HOLDER]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });

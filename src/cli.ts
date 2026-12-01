@@ -45,7 +45,7 @@ import { installStreamErrorGuards } from "./helpers/stream-guards";
 import {
   flushTelemetry,
   initTelemetry,
-  trackCommand,
+  recordCommandOptions,
 } from "./helpers/telemetry";
 import { showFirstRunNoticeIfNeeded } from "./helpers/telemetry-config";
 import { maybeCheckForUpdates } from "./helpers/update-check";
@@ -97,11 +97,10 @@ async function main() {
   const helper = isCredentialHelperInvocation(process.argv);
   if (!helper) await installGit();
 
-  // Start error tracking and telemetry initialization concurrently without
-  // awaiting: the preAction hook awaits this promise right before the first
-  // telemetry event fires, so `repo_id` is always present on `command_executed`
-  // events, while paths that never reach preAction (--help, --version) leave
-  // the ~150ms of SDK parse and repo_id resolution off the critical path.
+  // Start Sentry and telemetry init without awaiting: preAction awaits it, so
+  // the repo context is ready before `command_completed` is sent at exit (`repo_id`
+  // stays null outside git or without an origin remote). Paths that never
+  // reach preAction (--help, --version) skip the ~150ms init cost.
   const telemetryReady: Promise<unknown> = helper
     ? Promise.resolve()
     : Promise.all([initSentry(), initTelemetry()]);
@@ -148,13 +147,13 @@ async function main() {
     const depth = fullCommand === "root" ? 0 : fullCommand.split(" ").length;
     optionFlags.command_depth = depth;
     optionFlags.options_used = optionsUsed;
-    trackCommand(fullCommand, optionFlags);
+    recordCommandOptions(optionFlags);
     beginCommand(fullCommand);
   });
 
-  program.hook("postAction", (_hookedCommand, actionCommand) => {
+  program.hook("postAction", async (_hookedCommand, actionCommand) => {
     const fullCommand = getFullCommandName(actionCommand);
-    finalizeCommand(fullCommand, 0, "success");
+    await finalizeCommand(fullCommand, 0, "success");
   });
 
   registerInitCommand(program);

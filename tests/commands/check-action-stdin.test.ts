@@ -75,7 +75,7 @@ describe("check action handler — stdin file list", () => {
       runtimes: [],
       frameworks: [],
     });
-    spyOn(telemetryModule, "trackCheckResult").mockImplementation(() => {});
+    spyOn(telemetryModule, "recordCheckResult").mockImplementation(() => {});
 
     originalStdinIsTTY = process.stdin.isTTY;
     Object.defineProperty(process.stdin, "isTTY", {
