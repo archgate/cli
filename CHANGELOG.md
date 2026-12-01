@@ -1,3 +1,9 @@
+## [0.63.0](https://github.com/archgate/cli/compare/v0.62.0...v0.63.0) (2026-12-01)
+
+### Features
+
+* **telemetry:** send one event per run and throttle repeated check runs ([#692](https://github.com/archgate/cli/issues/692)) ([f50a3d5](https://github.com/archgate/cli/commit/f50a3d5a146b23c10376c59eb55ca2b846b0023d)), closes [#691](https://github.com/archgate/cli/issues/691), references [#691](https://github.com/archgate/cli/issues/691)
+
 ## [0.62.0](https://github.com/archgate/cli/compare/v0.61.0...v0.62.0) (2026-11-24)
 
 ### Features
