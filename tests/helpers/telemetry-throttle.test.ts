@@ -245,6 +245,28 @@ describe("telemetry-throttle", () => {
       expect(existsSync(lockFile())).toBe(false);
     });
 
+    test("reports no skips when an expired window cannot be saved", async () => {
+      await consumeThrottle("repo:a", T0);
+      await consumeThrottle("repo:a", T0 + 1);
+      const blocker = `${stateFile()}.${process.pid}.tmp`;
+      mkdirSync(blocker);
+
+      // Sent, but the skip on disk is left for the next saved event.
+      expect(await consumeThrottle("repo:a", T0 + THROTTLE_WINDOW_MS)).toEqual({
+        send: true,
+        runsSinceLastEvent: 0,
+      });
+
+      // Once writes work again, that skip is reported exactly once.
+      rmSync(blocker, { recursive: true });
+      expect(
+        await consumeThrottle("repo:a", T0 + THROTTLE_WINDOW_MS + 1)
+      ).toEqual({ send: true, runsSinceLastEvent: 1 });
+      expect(
+        await consumeThrottle("repo:a", T0 + 2 * THROTTLE_WINDOW_MS + 2)
+      ).toEqual({ send: true, runsSinceLastEvent: 0 });
+    });
+
     test("drops entries older than 30 days", async () => {
       await consumeThrottle("repo:old", T0);
       await consumeThrottle("repo:new", T0 + 31 * 24 * THROTTLE_WINDOW_MS);
