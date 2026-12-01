@@ -48,9 +48,9 @@ describe("exit helper", () => {
       expect(state.completionTracked).toBe(false);
     });
 
-    test("resets completion guard across consecutive invocations", () => {
+    test("resets completion guard across consecutive invocations", async () => {
       beginCommand("adr create");
-      finalizeCommand("adr create", 0, "success");
+      await finalizeCommand("adr create", 0, "success");
       expect(_getExitState().completionTracked).toBe(true);
 
       beginCommand("check");
@@ -60,23 +60,22 @@ describe("exit helper", () => {
   });
 
   describe("finalizeCommand", () => {
-    test("flips the completion guard once", () => {
+    test("flips the completion guard once", async () => {
       beginCommand("check");
-      finalizeCommand("check", 0, "success");
+      await finalizeCommand("check", 0, "success");
       expect(_getExitState().completionTracked).toBe(true);
 
       // Second call is a no-op — no way to assert "didn't send" without a mock,
       // but we at least verify the guard stays true.
-      finalizeCommand("check", 0, "success");
+      await finalizeCommand("check", 0, "success");
       expect(_getExitState().completionTracked).toBe(true);
     });
 
-    test("does not throw when called before beginCommand", () => {
+    test("does not throw when called before beginCommand", async () => {
       // The Commander postAction hook could race beginCommand if Commander
       // ever changes its lifecycle — finalizeCommand must degrade gracefully.
-      expect(() => {
-        finalizeCommand("", 0, "success");
-      }).not.toThrow();
+      await finalizeCommand("", 0, "success");
+      expect(_getExitState().completionTracked).toBe(true);
     });
   });
 
@@ -168,7 +167,7 @@ describe("exit helper", () => {
         throw new Error("process.exit");
       });
       trackSpy = spyOn(telemetryMod, "trackCommandResult").mockImplementation(
-        () => {}
+        async () => {}
       );
     });
 
@@ -257,7 +256,7 @@ describe("exit helper", () => {
       const trackSpy = spyOn(
         telemetryMod,
         "trackCommandResult"
-      ).mockImplementation(() => {});
+      ).mockImplementation(async () => {});
       try {
         beginCommand("adr list");
 

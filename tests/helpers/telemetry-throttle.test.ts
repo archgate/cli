@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Archgate
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import {
+  consumeThrottle,
+  THROTTLE_WINDOW_MS,
+  throttleKey,
+} from "../../src/helpers/telemetry-throttle";
+import { restoreEnv } from "../test-utils";
+
+describe("telemetry-throttle", () => {
+  let tempDir: string;
+  let originalHome: string | undefined;
+  const T0 = Date.UTC(2026, 11, 1, 12, 0, 0);
+
+  function stateFile(): string {
+    return join(tempDir, ".archgate", "telemetry-throttle.json");
+  }
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "archgate-throttle-test-"));
+    originalHome = Bun.env.HOME;
+    Bun.env.HOME = tempDir;
+  });
+
+  afterEach(() => {
+    restoreEnv("HOME", originalHome);
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  describe("consumeThrottle", () => {
+    test("sends the first run and persists the state", async () => {
+      expect(await consumeThrottle("repo:a", T0)).toEqual({
+        send: true,
+        runsSinceLastEvent: 0,
+      });
+      expect(existsSync(stateFile())).toBe(true);
+    });
+
+    test("skips runs inside the window and reports them on the next send", async () => {
+      await consumeThrottle("repo:a", T0);
+      expect((await consumeThrottle("repo:a", T0 + 1)).send).toBe(false);
+      expect(
+        (await consumeThrottle("repo:a", T0 + THROTTLE_WINDOW_MS - 1)).send
+      ).toBe(false);
+
+      expect(await consumeThrottle("repo:a", T0 + THROTTLE_WINDOW_MS)).toEqual({
+        send: true,
+        runsSinceLastEvent: 2,
+      });
+      // The counter resets after a send.
+      expect(
+        await consumeThrottle("repo:a", T0 + 2 * THROTTLE_WINDOW_MS)
+      ).toEqual({ send: true, runsSinceLastEvent: 0 });
+    });
+
+    test("keeps separate windows per key", async () => {
+      await consumeThrottle("repo:a", T0);
+      expect((await consumeThrottle("repo:b", T0 + 1)).send).toBe(true);
+    });
+
+    test("sends when the clock moved backwards", async () => {
+      await consumeThrottle("repo:a", T0);
+      expect((await consumeThrottle("repo:a", T0 - 1000)).send).toBe(true);
+    });
+
+    test("starts over from a corrupt state file", async () => {
+      mkdirSync(join(tempDir, ".archgate"), { recursive: true });
+      await Bun.write(stateFile(), "{not json");
+
+      expect((await consumeThrottle("repo:a", T0)).send).toBe(true);
+      expect((await consumeThrottle("repo:a", T0 + 1)).send).toBe(false);
+    });
+
+    test("drops entries older than 30 days", async () => {
+      await consumeThrottle("repo:old", T0);
+      await consumeThrottle("repo:new", T0 + 31 * 24 * THROTTLE_WINDOW_MS);
+
+      expect(await Bun.file(stateFile()).json()).toContainAllKeys(["repo:new"]);
+    });
+  });
+
+  describe("throttleKey", () => {
+    test("uses the repo id when present", () => {
+      expect(throttleKey("0f1e2d3c4b5a6978")).toBe("repo:0f1e2d3c4b5a6978");
+    });
+
+    test.each([null, ""])(
+      "falls back to a hashed path when the repo id is %p",
+      (repoId) => {
+        expect(throttleKey(repoId)).toMatch(/^path:[0-9a-f]{16}$/u);
+      }
+    );
+  });
+});

@@ -97,63 +97,45 @@ describe("telemetry", () => {
     });
   });
 
-  describe("trackCommand", () => {
-    test("captures a command_executed event without throwing", async () => {
-      const { initTelemetry, trackCommand } =
+  describe("recordCommandOptions", () => {
+    test("records options without throwing, initialized or not", async () => {
+      const { initTelemetry, recordCommandOptions } =
         await import("../../src/helpers/telemetry");
+      expect(() => {
+        recordCommandOptions({ opt_json: true });
+      }).not.toThrow();
       await initTelemetry();
       expect(() => {
-        trackCommand("adr create", { json: true });
-      }).not.toThrow();
-    });
-
-    test("is a no-op when not initialized", async () => {
-      const { trackCommand } = await import("../../src/helpers/telemetry");
-      expect(() => {
-        trackCommand("check");
+        recordCommandOptions({ opt_json: true });
       }).not.toThrow();
     });
   });
 
   describe("trackCommandResult", () => {
-    test("captures command_completed event without throwing", async () => {
-      const { initTelemetry, trackCommandResult } =
+    test("resolves without throwing when initialized", async () => {
+      const { _getClient, initTelemetry, trackCommandResult } =
         await import("../../src/helpers/telemetry");
       await initTelemetry();
-      expect(() => {
-        trackCommandResult("check", 0, 120, { outcome: "success" });
-      }).not.toThrow();
-    });
-
-    test("handles non-zero exit code and extra properties", async () => {
-      const { initTelemetry, trackCommandResult } =
-        await import("../../src/helpers/telemetry");
-      await initTelemetry();
-      expect(() => {
-        trackCommandResult("check", 1, 450, {
-          outcome: "user_error",
-          error_kind: "violations_found",
-        });
-      }).not.toThrow();
+      await trackCommandResult("check", 0, 120, { outcome: "success" });
+      expect(_getClient()).not.toBeNull();
     });
 
     test("is a no-op when not initialized", async () => {
-      const { trackCommandResult } =
+      const { _getClient, trackCommandResult } =
         await import("../../src/helpers/telemetry");
-      expect(() => {
-        trackCommandResult("check", 0, 100);
-      }).not.toThrow();
+      await trackCommandResult("check", 0, 100);
+      expect(_getClient()).toBeNull();
     });
   });
 
-  describe("trackCheckResult", () => {
-    test("captures check_completed event for required and optional payloads", async () => {
-      const { initTelemetry, trackCheckResult } =
+  describe("recordCheckResult", () => {
+    test("records required and optional payloads", async () => {
+      const { initTelemetry, recordCheckResult } =
         await import("../../src/helpers/telemetry");
       await initTelemetry();
       // Required-only payload
       expect(() => {
-        trackCheckResult({
+        recordCheckResult({
           total_rules: 5,
           passed: 4,
           failed: 1,
@@ -171,7 +153,7 @@ describe("telemetry", () => {
       }).not.toThrow();
       // Payload including optional fields (files_scanned, durations, stack)
       expect(() => {
-        trackCheckResult({
+        recordCheckResult({
           total_rules: 10,
           passed: 10,
           failed: 0,

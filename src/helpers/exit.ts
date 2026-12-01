@@ -2,7 +2,7 @@
 // Copyright 2026 Archgate
 /**
  * Centralized process-exit helper. Exits go through {@link exitWith}, which
- * records a `command_completed` telemetry event and flushes PostHog/Sentry
+ * records the run's single `command_run` telemetry event and flushes PostHog/Sentry
  * before exiting; a direct `process.exit` skips both and drops the event.
  * A module-level guard prevents double-counting when both `exitWith` and
  * Commander's `postAction` hook fire for the same invocation.
@@ -42,15 +42,15 @@ export function beginCommand(fullCommand: string): void {
 }
 
 /**
- * Emit the `command_completed` event. Safe to call multiple times — only the
+ * Emit the run's `command_run` event. Safe to call multiple times — only the
  * first call records an event.
  */
-export function finalizeCommand(
+export async function finalizeCommand(
   fullCommand: string,
   exitCode: number,
   outcome: CommandOutcome,
   extra?: { errorKind?: string }
-): void {
+): Promise<void> {
   if (completionTracked) return;
   completionTracked = true;
 
@@ -64,7 +64,7 @@ export function finalizeCommand(
       ? 0
       : Math.round(performance.now() - commandStartTime);
 
-  trackCommandResult(name, exitCode, durationMs, {
+  await trackCommandResult(name, exitCode, durationMs, {
     outcome,
     error_kind: extra?.errorKind ?? null,
   });
@@ -88,7 +88,7 @@ export async function exitWith(
   const name = currentCommand ?? "root";
 
   try {
-    finalizeCommand(name, code, outcome, { errorKind: opts?.errorKind });
+    await finalizeCommand(name, code, outcome, { errorKind: opts?.errorKind });
   } catch {
     // Never let telemetry affect exit behavior
   }
