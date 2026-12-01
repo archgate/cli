@@ -315,7 +315,7 @@ export async function trackCommandResult(
   exitCode: number,
   durationMs: number,
   extra?: Record<string, unknown>,
-  now: number = Date.now()
+  now?: number
 ): Promise<void> {
   if (!initialized || !client) return;
   if (isTestEnvironment()) return;

@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -164,6 +165,62 @@ describe("telemetry-throttle", () => {
         // The lock is still there on retry, so this run waits and then sends.
         expect((await consumeThrottle("repo:a", T0)).send).toBe(true);
         expect(spy).toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test("dates a run that waited for the lock after the lock is taken", async () => {
+      mkdirSync(join(tempDir, ".archgate"), { recursive: true });
+      writeFileSync(lockFile(), "other-run");
+      const run = consumeThrottle("repo:a");
+      await Bun.sleep(50);
+      const released = Date.now();
+      rmSync(lockFile());
+
+      expect((await run).send).toBe(true);
+      // Dated at or after the release, so the window still covers this time;
+      // a timestamp from before the wait would fall outside it and send.
+      expect(
+        (await consumeThrottle("repo:a", released + THROTTLE_WINDOW_MS - 1))
+          .send
+      ).toBe(false);
+    });
+
+    test("stale-lock cleanup never deletes a lock a new run just took", async () => {
+      mkdirSync(join(tempDir, ".archgate"), { recursive: true });
+      writeFileSync(lockFile(), "crashed-run");
+      const old = (Date.now() - LOCK_STALE_MS - 1000) / 1000;
+      utimesSync(lockFile(), old, old);
+      const realRename = fsPromises.rename;
+      // Another waiter replaces the stale lock after this run judged it stale,
+      // just before this run moves it aside.
+      const spy = spyOn(fsPromises, "rename").mockImplementationOnce(
+        async (from, to) => {
+          writeFileSync(lockFile(), "new-owner");
+          await realRename(from, to);
+        }
+      );
+      try {
+        expect((await consumeThrottle("repo:a", T0)).send).toBe(true);
+        expect(readFileSync(lockFile(), "utf8")).toBe("new-owner");
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test("releasing never deletes a lock another run took over", async () => {
+      const realRename = fsPromises.rename;
+      // The state write's rename runs while this run holds the lock.
+      const spy = spyOn(fsPromises, "rename").mockImplementationOnce(
+        async (from, to) => {
+          writeFileSync(lockFile(), "other-run");
+          await realRename(from, to);
+        }
+      );
+      try {
+        expect((await consumeThrottle("repo:a", T0)).send).toBe(true);
+        expect(readFileSync(lockFile(), "utf8")).toBe("other-run");
       } finally {
         spy.mockRestore();
       }
