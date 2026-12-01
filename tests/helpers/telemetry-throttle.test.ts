@@ -6,14 +6,17 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
+import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import * as pathsModule from "../../src/helpers/paths";
 import {
   consumeThrottle,
+  LOCK_STALE_MS,
   THROTTLE_WINDOW_MS,
   throttleKey,
 } from "../../src/helpers/telemetry-throttle";
@@ -26,6 +29,10 @@ describe("telemetry-throttle", () => {
 
   function stateFile(): string {
     return join(tempDir, ".archgate", "telemetry-throttle.json");
+  }
+
+  function lockFile(): string {
+    return join(tempDir, ".archgate", "telemetry-throttle.lock");
   }
 
   beforeEach(() => {
@@ -105,6 +112,70 @@ describe("telemetry-throttle", () => {
         send: true,
         runsSinceLastEvent: 1,
       });
+    });
+
+    test("overlapping runs for one key send exactly one event", async () => {
+      const decisions = await Promise.all(
+        Array.from({ length: 5 }, async (_, i) =>
+          consumeThrottle("repo:a", T0 + i)
+        )
+      );
+
+      expect(decisions.filter((d) => d.send)).toHaveLength(1);
+      expect(await consumeThrottle("repo:a", T0 + THROTTLE_WINDOW_MS)).toEqual({
+        send: true,
+        runsSinceLastEvent: 4,
+      });
+    });
+
+    test("releases the lock after each run", async () => {
+      await consumeThrottle("repo:a", T0);
+      expect(existsSync(lockFile())).toBe(false);
+    });
+
+    test("still decides when releasing the lock fails", async () => {
+      const spy = spyOn(fsPromises, "unlink").mockRejectedValue(
+        new Error("EPERM")
+      );
+      try {
+        expect((await consumeThrottle("repo:a", T0)).send).toBe(true);
+        expect(spy).toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test("retries at once when the lock vanishes during the stale check", async () => {
+      mkdirSync(join(tempDir, ".archgate"), { recursive: true });
+      writeFileSync(lockFile(), "12345");
+      const gone = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      const spy = spyOn(fsPromises, "stat").mockRejectedValueOnce(gone);
+      try {
+        // The lock is still there on retry, so this run waits and then sends.
+        expect((await consumeThrottle("repo:a", T0)).send).toBe(true);
+        expect(spy).toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    test("sends when another run holds the lock too long", async () => {
+      await consumeThrottle("repo:a", T0);
+      writeFileSync(lockFile(), "12345");
+
+      expect((await consumeThrottle("repo:a", T0 + 1)).send).toBe(true);
+      // The live lock is left for its owner.
+      expect(existsSync(lockFile())).toBe(true);
+    });
+
+    test("removes a lock left by a crashed run", async () => {
+      await consumeThrottle("repo:a", T0);
+      writeFileSync(lockFile(), "12345");
+      const old = (Date.now() - LOCK_STALE_MS - 1000) / 1000;
+      utimesSync(lockFile(), old, old);
+
+      expect((await consumeThrottle("repo:a", T0 + 1)).send).toBe(false);
+      expect(existsSync(lockFile())).toBe(false);
     });
 
     test("drops entries older than 30 days", async () => {

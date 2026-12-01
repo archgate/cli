@@ -3,11 +3,11 @@
 /**
  * telemetry-throttle.ts — Sends at most one `check` event per repo per hour.
  * Skipped runs are counted in `~/.archgate/telemetry-throttle.json` and sent
- * on the next event as `runs_since_last_event`. Best-effort: concurrent runs
+ * on the next event as `runs_since_last_event`. A lock file serializes runs. Best-effort: concurrent runs
  * may lose a count, and any file error falls back to sending.
  */
 
-import { rename } from "node:fs/promises";
+import { rename, stat, unlink, writeFile } from "node:fs/promises";
 
 import { z } from "zod";
 
@@ -21,6 +21,13 @@ import {
 import { hashRepoId } from "./repo";
 
 const THROTTLE_FILE = "telemetry-throttle.json";
+const LOCK_FILE = "telemetry-throttle.lock";
+
+/** How long a run waits for the lock before sending without it. */
+const LOCK_WAIT_MS = 250;
+const LOCK_POLL_MS = 10;
+/** A lock older than this was left by a crashed run and is removed. */
+export const LOCK_STALE_MS = 5000;
 
 /** One event per repo per this window. */
 export const THROTTLE_WINDOW_MS = 60 * 60 * 1000;
@@ -64,7 +71,9 @@ export function throttleKey(repoId: string | null): string {
 }
 
 /**
- * Decide whether this run sends its event, and record the decision.
+ * Decide whether this run sends its event, and record the decision. The
+ * read-decide-write runs under a lock so overlapping runs cannot both send;
+ * a run that cannot get the lock in time sends.
  *
  * @param key - From {@link throttleKey}.
  * @param now - Current time in ms; injectable for tests.
@@ -73,6 +82,17 @@ export async function consumeThrottle(
   key: string,
   now: number = Date.now()
 ): Promise<ThrottleDecision> {
+  if (!(await acquireLock(performance.now() + LOCK_WAIT_MS))) {
+    return { send: true, runsSinceLastEvent: 0 };
+  }
+  try {
+    return await decide(key, now);
+  } finally {
+    await releaseLock();
+  }
+}
+
+async function decide(key: string, now: number): Promise<ThrottleDecision> {
   const state = await readState();
   const entry = key in state ? state[key] : undefined;
   const priorSkips = entry?.skipped ?? 0;
@@ -130,4 +150,55 @@ async function writeState(state: ThrottleState): Promise<boolean> {
     logDebug("Telemetry throttle state write failed (ignored):", String(err));
     return false;
   }
+}
+
+function lockPath(): string {
+  return internalPath(LOCK_FILE);
+}
+
+/** Take the lock by creating its file exclusively; false if not taken in time. */
+async function acquireLock(deadline: number): Promise<boolean> {
+  try {
+    createPathIfNotExists(internalPath());
+    await writeFile(lockPath(), String(process.pid), { flag: "wx" });
+    return true;
+  } catch (err) {
+    if (!isErrorCode(err, "EEXIST")) {
+      logDebug("Telemetry throttle lock failed (ignored):", String(err));
+      return false;
+    }
+  }
+  if (await removeStaleLock()) return acquireLock(deadline);
+  if (performance.now() >= deadline) {
+    logDebug("Telemetry throttle lock busy; sending without it");
+    return false;
+  }
+  await Bun.sleep(LOCK_POLL_MS);
+  return acquireLock(deadline);
+}
+
+/** Remove a lock left by a crashed run; true if one was removed. */
+async function removeStaleLock(): Promise<boolean> {
+  try {
+    const { mtimeMs } = await stat(lockPath());
+    if (Date.now() - mtimeMs <= LOCK_STALE_MS) return false;
+    await unlink(lockPath());
+    return true;
+  } catch (err) {
+    // ENOENT: released between our attempts, so retry the acquire at once.
+    logDebug("Telemetry throttle stale-lock check:", String(err));
+    return isErrorCode(err, "ENOENT");
+  }
+}
+
+async function releaseLock(): Promise<void> {
+  try {
+    await unlink(lockPath());
+  } catch (err) {
+    logDebug("Telemetry throttle lock release failed (ignored):", String(err));
+  }
+}
+
+function isErrorCode(err: unknown, code: string): boolean {
+  return err instanceof Error && "code" in err && err.code === code;
 }
