@@ -332,19 +332,16 @@ export async function trackCommandResult(
     if (pendingCheckProperties)
       Object.assign(properties, pendingCheckProperties);
     if (THROTTLED_EXIT_CODES.has(exitCode)) {
-      try {
-        const decision = await consumeThrottle(
-          throttleKey(repoContextSnapshot?.repoId ?? null),
-          now
-        );
-        if (!decision.send) {
-          logDebug("Telemetry check event throttled");
-          return;
-        }
-        properties.runs_since_last_event = decision.runsSinceLastEvent;
-      } catch {
-        // Throttle failures fall back to sending the event.
+      // Never throws: file errors inside the throttle fall back to sending.
+      const decision = await consumeThrottle(
+        throttleKey(repoContextSnapshot?.repoId ?? null),
+        now
+      );
+      if (!decision.send) {
+        logDebug("Telemetry check event throttled");
+        return;
       }
+      properties.runs_since_last_event = decision.runsSinceLastEvent;
     }
   }
 

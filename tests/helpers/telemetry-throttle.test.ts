@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Archgate
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import * as pathsModule from "../../src/helpers/paths";
 import {
   consumeThrottle,
   THROTTLE_WINDOW_MS,
@@ -76,6 +83,17 @@ describe("telemetry-throttle", () => {
       expect((await consumeThrottle("repo:a", T0 + 1)).send).toBe(false);
     });
 
+    test("still sends when the state cannot be written", async () => {
+      // A file where the ~/.archgate directory should be makes every write fail.
+      writeFileSync(join(tempDir, ".archgate"), "not a directory");
+
+      expect(await consumeThrottle("repo:a", T0)).toEqual({
+        send: true,
+        runsSinceLastEvent: 0,
+      });
+      expect((await consumeThrottle("repo:a", T0 + 1)).send).toBe(true);
+    });
+
     test("drops entries older than 30 days", async () => {
       await consumeThrottle("repo:old", T0);
       await consumeThrottle("repo:new", T0 + 31 * 24 * THROTTLE_WINDOW_MS);
@@ -95,5 +113,19 @@ describe("telemetry-throttle", () => {
         expect(throttleKey(repoId)).toMatch(/^path:[0-9a-f]{16}$/u);
       }
     );
+
+    test("falls back to the cwd when the project lookup throws", () => {
+      const spy = spyOn(pathsModule, "findProjectRoot").mockImplementation(
+        () => {
+          throw new Error("cwd deleted");
+        }
+      );
+      try {
+        expect(throttleKey(null)).toMatch(/^path:[0-9a-f]{16}$/u);
+        expect(spy).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 });
