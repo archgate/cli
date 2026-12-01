@@ -218,4 +218,29 @@ describe("withRefreshLock heartbeat", () => {
       clock.mockRestore();
     }
   });
+  test("bounds the wait for a live holder when the wall clock steps back", async () => {
+    holderEntry();
+    const base = Date.now();
+    let calls = 0;
+    // Real time while filing and the first wait, then a step back of an hour
+    // once the caller is polling the live holder.
+    const clock = spyOn(Date, "now").mockImplementation(() => {
+      calls++;
+      return calls <= 2 ? base + calls : base - 3_600_000;
+    });
+    try {
+      const started = performance.now();
+      const result = await withRefreshLock(async () => "ran", lockDir, {
+        waitMs: 50,
+        pollMs: 5,
+      });
+
+      expect(result).toBe("ran");
+      expect(performance.now() - started).toBeLessThan(2_000);
+      // The caller withdrew its own entry; the live holder's stays.
+      expect(readdirSync(lockDir)).toEqual([HOLDER]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });

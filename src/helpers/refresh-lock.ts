@@ -189,11 +189,11 @@ export async function withRefreshLock<T>(
   // caller who marks itself later take a strictly later timestamp, so it
   // sorts after this entry; anyone who marked itself earlier is listed.
   /* oxlint-disable no-await-in-loop -- one wait, then polling in order */
-  // Bounded on the monotonic clock: a wall clock stepped backwards would
-  // otherwise hold this wait for the whole step.
-  const firstWaitEnd = performance.now() + waitMs;
+  // One deadline on the monotonic clock bounds both waits: a wall clock
+  // stepped backwards would otherwise hold either wait for the whole step.
+  const deadline = performance.now() + waitMs;
   while (filed && Date.now() <= createdAt) {
-    if (performance.now() >= firstWaitEnd) {
+    if (performance.now() >= deadline) {
       removeEntry(dir, own);
       filed = false;
       logDebug("refresh lock not acquired; renewing without it");
@@ -201,21 +201,21 @@ export async function withRefreshLock<T>(
     }
     await Bun.sleep(1);
   }
-  const deadline = Date.now() + waitMs;
   // Others reap an entry untouched for `staleMs`. A waiter refreshes its entry
   // once a quarter of that has passed, and withdraws only after half passes
   // without a successful refresh, so a late timer still refreshes in time.
   const refreshMs = staleMs / 4;
   const withdrawMs = staleMs / 2;
-  let lastAlive = Date.now();
+  // Measured on the monotonic clock too; only entry ages use the wall clock.
+  let lastAlive = performance.now();
   while (filed) {
-    let withdraw = Date.now() - lastAlive >= withdrawMs;
+    let withdraw = performance.now() - lastAlive >= withdrawMs;
     if (!withdraw) {
       const holds = holdsLock(dir, own, staleMs);
       if (holds === true) break;
       const touch = holds === null ? "gone" : touchEntry(dir, own);
-      if (touch === "touched") lastAlive = Date.now();
-      withdraw = touch === "gone" || Date.now() >= deadline;
+      if (touch === "touched") lastAlive = performance.now();
+      withdraw = touch === "gone" || performance.now() >= deadline;
     }
     if (withdraw) {
       // Withdrawn so that waiters behind it do not wait on it.
@@ -226,7 +226,7 @@ export async function withRefreshLock<T>(
     }
     // After a failed refresh the next refresh time has passed, so the next
     // wake-up is the withdrawal point instead.
-    const now = Date.now();
+    const now = performance.now();
     const nextRefresh = lastAlive + refreshMs;
     const wakeAt = nextRefresh > now ? nextRefresh : lastAlive + withdrawMs;
     await Bun.sleep(Math.max(1, Math.min(pollMs, wakeAt - now)));
