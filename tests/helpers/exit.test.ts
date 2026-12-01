@@ -71,6 +71,33 @@ describe("exit helper", () => {
       expect(_getExitState().completionTracked).toBe(true);
     });
 
+    test("a second call waits for the first event instead of returning early", async () => {
+      const { promise: gate, resolve: open } = Promise.withResolvers<void>();
+      const order: string[] = [];
+      const trackSpy = spyOn(
+        telemetryMod,
+        "trackCommandResult"
+      ).mockImplementation(async () => {
+        await gate;
+        order.push("event recorded");
+      });
+      try {
+        beginCommand("check");
+        const first = finalizeCommand("check", 0, "success");
+        // e.g. exitForBrokenPipe() racing the postAction finalizer
+        const second = finalizeCommand("check", 0, "cancelled").then(() => {
+          order.push("second returned");
+        });
+        open();
+        await Promise.all([first, second]);
+
+        expect(trackSpy).toHaveBeenCalledTimes(1);
+        expect(order).toEqual(["event recorded", "second returned"]);
+      } finally {
+        trackSpy.mockRestore();
+      }
+    });
+
     test("does not throw when called before beginCommand", async () => {
       // The Commander postAction hook could race beginCommand if Commander
       // ever changes its lifecycle — finalizeCommand must degrade gracefully.

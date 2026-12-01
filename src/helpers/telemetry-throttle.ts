@@ -52,8 +52,12 @@ export function throttleKey(repoId: string | null): string {
   let dir: string | null = null;
   try {
     dir = findProjectRoot();
-  } catch {
+  } catch (err) {
     // Deleted cwd: findProjectRoot throws a UserError — fall through.
+    logDebug(
+      "Telemetry throttle project lookup failed (ignored):",
+      String(err)
+    );
   }
   dir ??= tryCurrentDir() ?? "unknown";
   return `path:${hashRepoId(dir)}`;
@@ -71,6 +75,7 @@ export async function consumeThrottle(
 ): Promise<ThrottleDecision> {
   const state = await readState();
   const entry = key in state ? state[key] : undefined;
+  const priorSkips = entry?.skipped ?? 0;
 
   // A clock that moved backwards (now < lastSentAt) counts as outside the window.
   const withinWindow =
@@ -83,7 +88,7 @@ export async function consumeThrottle(
     entry.skipped++;
     decision = { send: false, runsSinceLastEvent: entry.skipped };
   } else {
-    decision = { send: true, runsSinceLastEvent: entry?.skipped ?? 0 };
+    decision = { send: true, runsSinceLastEvent: priorSkips };
     state[key] = { lastSentAt: now, skipped: 0 };
   }
 
@@ -91,7 +96,11 @@ export async function consumeThrottle(
     if (now - v.lastSentAt > ENTRY_TTL_MS) delete state[k];
   }
 
-  await writeState(state);
+  // A skip whose count could not be saved would vanish: send instead.
+  const saved = await writeState(state);
+  if (!saved && !decision.send) {
+    return { send: true, runsSinceLastEvent: priorSkips };
+  }
   return decision;
 }
 
@@ -101,12 +110,14 @@ async function readState(): Promise<ThrottleState> {
     if (!(await file.exists())) return {};
     const parsed = ThrottleStateSchema.safeParse(await file.json());
     return parsed.success ? parsed.data : {};
-  } catch {
+  } catch (err) {
+    logDebug("Telemetry throttle state read failed (ignored):", String(err));
     return {};
   }
 }
 
-async function writeState(state: ThrottleState): Promise<void> {
+/** @returns Whether the state was saved. */
+async function writeState(state: ThrottleState): Promise<boolean> {
   try {
     createPathIfNotExists(internalPath());
     const target = internalPath(THROTTLE_FILE);
@@ -114,7 +125,9 @@ async function writeState(state: ThrottleState): Promise<void> {
     const tmp = `${target}.${process.pid}.tmp`;
     await Bun.write(tmp, JSON.stringify(state));
     await rename(tmp, target);
+    return true;
   } catch (err) {
     logDebug("Telemetry throttle state write failed (ignored):", String(err));
+    return false;
   }
 }

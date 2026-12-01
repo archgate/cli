@@ -8,7 +8,7 @@
  * Commander's `postAction` hook fire for the same invocation.
  */
 
-import { logError } from "./log";
+import { logDebug, logError } from "./log";
 import { captureException, flushSentry } from "./sentry";
 import { flushTelemetry, trackCommandResult } from "./telemetry";
 import { UserError } from "./user-error";
@@ -25,7 +25,8 @@ export type CommandOutcome =
 
 let currentCommand: string | null = null;
 let commandStartTime: number | null = null;
-let completionTracked = false;
+/** The first finalization, shared so a later caller waits for the same event. */
+let completion: Promise<void> | null = null;
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -38,12 +39,12 @@ let completionTracked = false;
 export function beginCommand(fullCommand: string): void {
   currentCommand = fullCommand;
   commandStartTime = performance.now();
-  completionTracked = false;
+  completion = null;
 }
 
 /**
- * Emit the run's `command_completed` event. Safe to call multiple times — only the
- * first call records an event.
+ * Emit the run's `command_completed` event. Safe to call multiple times: only
+ * the first call records an event, and later calls wait for that same one.
  */
 export async function finalizeCommand(
   fullCommand: string,
@@ -51,9 +52,16 @@ export async function finalizeCommand(
   outcome: CommandOutcome,
   extra?: { errorKind?: string }
 ): Promise<void> {
-  if (completionTracked) return;
-  completionTracked = true;
+  completion ??= recordCompletion(fullCommand, exitCode, outcome, extra);
+  return completion;
+}
 
+async function recordCompletion(
+  fullCommand: string,
+  exitCode: number,
+  outcome: CommandOutcome,
+  extra?: { errorKind?: string }
+): Promise<void> {
   const resolvedCurrentCommand =
     currentCommand !== null && currentCommand !== ""
       ? currentCommand
@@ -89,8 +97,9 @@ export async function exitWith(
 
   try {
     await finalizeCommand(name, code, outcome, { errorKind: opts?.errorKind });
-  } catch {
+  } catch (err) {
     // Never let telemetry affect exit behavior
+    logDebug("Recording command completion failed (ignored):", String(err));
   }
 
   try {
@@ -201,7 +210,7 @@ function defaultOutcome(code: number): CommandOutcome {
 export function _resetExitState(): void {
   currentCommand = null;
   commandStartTime = null;
-  completionTracked = false;
+  completion = null;
 }
 
 /** Inspect internal state. For testing only. */
@@ -210,5 +219,9 @@ export function _getExitState(): {
   commandStartTime: number | null;
   completionTracked: boolean;
 } {
-  return { currentCommand, commandStartTime, completionTracked };
+  return {
+    currentCommand,
+    commandStartTime,
+    completionTracked: completion !== null,
+  };
 }

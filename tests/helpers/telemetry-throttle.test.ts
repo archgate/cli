@@ -94,6 +94,19 @@ describe("telemetry-throttle", () => {
       expect((await consumeThrottle("repo:a", T0 + 1)).send).toBe(true);
     });
 
+    test("sends instead of skipping when the skip cannot be saved", async () => {
+      await consumeThrottle("repo:a", T0);
+      await consumeThrottle("repo:a", T0 + 1);
+      // A directory at the temp-file path makes the next write fail while
+      // the existing state still reads.
+      mkdirSync(`${stateFile()}.${process.pid}.tmp`);
+
+      expect(await consumeThrottle("repo:a", T0 + 2)).toEqual({
+        send: true,
+        runsSinceLastEvent: 1,
+      });
+    });
+
     test("drops entries older than 30 days", async () => {
       await consumeThrottle("repo:old", T0);
       await consumeThrottle("repo:new", T0 + 31 * 24 * THROTTLE_WINDOW_MS);
