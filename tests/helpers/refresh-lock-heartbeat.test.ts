@@ -201,4 +201,21 @@ describe("withRefreshLock heartbeat", () => {
     expect(order).toEqual(["first start", "first end", "second start"]);
     expect(readdirSync(lockDir)).toEqual([]);
   });
+  test("bounds the first wait when the wall clock stands still", async () => {
+    // A wall clock that never passes the entry's timestamp, as after a step
+    // backwards, must not hold the caller past `waitMs`.
+    const clock = spyOn(Date, "now").mockReturnValue(1_000_000);
+    try {
+      const started = performance.now();
+      const result = await withRefreshLock(async () => "ran", lockDir, {
+        waitMs: 50,
+      });
+
+      expect(result).toBe("ran");
+      expect(performance.now() - started).toBeLessThan(2_000);
+      expect(readdirSync(lockDir)).toEqual([]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
 });

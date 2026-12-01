@@ -211,6 +211,19 @@ describe("telemetry-throttle", () => {
       ).toEqual({ send: true, runsSinceLastEvent: 0 });
     });
 
+    test("removes its temp file when the state file cannot be replaced", async () => {
+      // A directory where the state file should be makes the rename fail
+      // after the temp file was written.
+      mkdirSync(stateFile(), { recursive: true });
+
+      expect(await consumeThrottle("repo:a", T0)).toEqual({
+        send: true,
+        runsSinceLastEvent: 0,
+      });
+      expect(existsSync(`${stateFile()}.${process.pid}.tmp`)).toBe(false);
+      expect(existsSync(stateFile())).toBe(true);
+    });
+
     test("drops entries older than 30 days", async () => {
       await consumeThrottle("repo:old", T0);
       await consumeThrottle("repo:new", T0 + 31 * 24 * THROTTLE_WINDOW_MS);

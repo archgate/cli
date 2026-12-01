@@ -189,7 +189,18 @@ export async function withRefreshLock<T>(
   // caller who marks itself later take a strictly later timestamp, so it
   // sorts after this entry; anyone who marked itself earlier is listed.
   /* oxlint-disable no-await-in-loop -- one wait, then polling in order */
-  while (filed && Date.now() <= createdAt) await Bun.sleep(1);
+  // Bounded on the monotonic clock: a wall clock stepped backwards would
+  // otherwise hold this wait for the whole step.
+  const firstWaitEnd = performance.now() + waitMs;
+  while (filed && Date.now() <= createdAt) {
+    if (performance.now() >= firstWaitEnd) {
+      removeEntry(dir, own);
+      filed = false;
+      logDebug("refresh lock not acquired; renewing without it");
+      break;
+    }
+    await Bun.sleep(1);
+  }
   const deadline = Date.now() + waitMs;
   // Others reap an entry untouched for `staleMs`. A waiter refreshes its entry
   // once a quarter of that has passed, and withdraws only after half passes

@@ -7,7 +7,7 @@
  * any lock or file error falls back to sending (best-effort).
  */
 
-import { rename } from "node:fs/promises";
+import { rename, rm } from "node:fs/promises";
 
 import { z } from "zod";
 
@@ -139,16 +139,20 @@ async function readState(): Promise<ThrottleState> {
 
 /** @returns Whether the state was saved. */
 async function writeState(state: ThrottleState): Promise<boolean> {
+  const target = internalPath(THROTTLE_FILE);
+  // Write then rename so a concurrent reader never sees a half-written file.
+  const tmp = `${target}.${process.pid}.tmp`;
   try {
     createPathIfNotExists(internalPath());
-    const target = internalPath(THROTTLE_FILE);
-    // Write then rename so a concurrent reader never sees a half-written file.
-    const tmp = `${target}.${process.pid}.tmp`;
     await Bun.write(tmp, JSON.stringify(state));
     await rename(tmp, target);
     return true;
   } catch (err) {
     logDebug("Telemetry throttle state write failed (ignored):", String(err));
+    // Leave no temp file behind; `force` ignores one that was never written.
+    await rm(tmp, { force: true }).catch((rmErr: unknown) => {
+      logDebug("Telemetry throttle temp cleanup failed:", String(rmErr));
+    });
     return false;
   }
 }
