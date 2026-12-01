@@ -285,13 +285,13 @@ export function trackEvent(
 
 /**
  * Properties of the current command, gathered during the run and sent as one
- * `command_run` event at exit by {@link trackCommandResult}.
+ * `command_completed` event at exit by {@link trackCommandResult}.
  */
 let pendingCommandProperties: Record<string, unknown> = {};
 let pendingCheckProperties: Record<string, unknown> | null = null;
 
 /**
- * Record the command's options for the `command_run` event sent at exit.
+ * Record the command's options for the `command_completed` event sent at exit.
  * Option values are reduced to booleans/presence — no user data is sent.
  * Sends nothing by itself.
  */
@@ -303,7 +303,7 @@ export function recordCommandOptions(options: Record<string, unknown>): void {
 const THROTTLED_EXIT_CODES = new Set([0, 1]);
 
 /**
- * Send the run's single `command_run` event: command, options, exit code,
+ * Send the run's single `command_completed` event: command, options, exit code,
  * duration, `extra` (outcome and `error_kind`) and, for `check`, the recorded
  * aggregates. `check` runs exiting 0 or 1 are throttled per repo per hour
  * (see `telemetry-throttle.ts`); other runs always send.
@@ -348,11 +348,11 @@ export async function trackCommandResult(
     }
   }
 
-  trackEvent("command_run", properties);
+  trackEvent("command_completed", properties);
 }
 
 /**
- * Record the outcome of `archgate check` for the `command_run` event sent at
+ * Record the outcome of `archgate check` for the `command_completed` event sent at
  * exit. Captures aggregate counts — no file paths or violation content.
  */
 export function recordCheckResult(properties: {

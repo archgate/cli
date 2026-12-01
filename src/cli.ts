@@ -98,7 +98,7 @@ async function main() {
   if (!helper) await installGit();
 
   // Start Sentry and telemetry init without awaiting: preAction awaits it, so
-  // the repo context is ready before `command_run` is sent at exit (`repo_id`
+  // the repo context is ready before `command_completed` is sent at exit (`repo_id`
   // stays null outside git or without an origin remote). Paths that never
   // reach preAction (--help, --version) skip the ~150ms init cost.
   const telemetryReady: Promise<unknown> = helper

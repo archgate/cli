@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Archgate
 
-// Covers the single `command_run` event sent per CLI run and the per-repo
+// Covers the single `command_completed` event sent per CLI run and the per-repo
 // throttle on repeated `check` runs, against a fake PostHog SDK. NODE_ENV is
 // not "test" here, so `trackEvent` reaches the fake client.
 
@@ -78,13 +78,13 @@ async function runSequentially(steps: (() => Promise<void>)[]): Promise<void> {
   }, Promise.resolve());
 }
 
-describe("telemetry command_run", () => {
+describe("telemetry command_completed", () => {
   let tempDir: string;
   const savedEnv = new Map<string, string | undefined>();
   let repoSpy: ReturnType<typeof spyOn<typeof repoModule, "getRepoContext">>;
 
   beforeEach(() => {
-    tempDir = mkdtempSync(join(tmpdir(), "archgate-command-run-"));
+    tempDir = mkdtempSync(join(tmpdir(), "archgate-command-completed-"));
     for (const key of MANAGED_ENV_KEYS) {
       savedEnv.set(key, Bun.env[key]);
       delete Bun.env[key];
@@ -92,7 +92,7 @@ describe("telemetry command_run", () => {
     Bun.env.HOME = tempDir;
     // Not "test": `isTestEnvironment()` would otherwise drop every event.
     // Safe only because the PostHog SDK is faked above.
-    Bun.env.NODE_ENV = "telemetry-command-run";
+    Bun.env.NODE_ENV = "telemetry-command-completed";
     fakeClients.length = 0;
     repoSpy = spyOn(repoModule, "getRepoContext").mockResolvedValue(FAKE_REPO);
     telemetryModule._resetTelemetry();
@@ -110,7 +110,7 @@ describe("telemetry command_run", () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
-  describe("command_run", () => {
+  describe("command_completed", () => {
     const CHECK_RESULT = {
       total_rules: 3,
       passed: 3,
@@ -161,7 +161,7 @@ describe("telemetry command_run", () => {
 
       expect(captures()).toHaveLength(1);
       const [event] = captures();
-      expect(event.event).toBe("command_run");
+      expect(event.event).toBe("command_completed");
       expect(event.properties).toMatchObject({
         command: "check",
         opt_output: true,

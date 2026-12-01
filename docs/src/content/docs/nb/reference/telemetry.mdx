@@ -20,7 +20,7 @@ Når du kjører en Archgate-kommando, registrerer vi:
 - **Grov lokasjon**: land og region (resolveres på serversiden fra IP-adressen din, deretter forkastes IP-en -- se [IP-anonymisering](#ip-anonymisering))
 - **Anonym installasjons-ID**: en tilfeldig UUID generert ved første kjøring -- ikke avledet fra personopplysninger
 
-Hver kommandokjøring sender én `command_run`-hendelse når den avsluttes, med feltene over. Noen kommandoer legger til berikede utfallsfelt eller -hendelser:
+Hver kommandokjøring sender én `command_completed`-hendelse når den avsluttes, med feltene over. Noen kommandoer legger til berikede utfallsfelt eller -hendelser:
 
 - **`check`**: aggregerte regeltellinger (totalt, bestått, feilet, advarsler, feil), brukt utdataformat, om filtre ble brukt, skannede filer, lastetid, sjekktid, og oppdagede prosjektspråk/kjøretider/rammeverk (matchet mot en fast liste over kjente avhengighets- og konfigurasjonsfilsignaler, f.eks. `typescript`, `bun`, `nextjs`) -- ingen filstier eller bruddinnhold. Gjentatte `check`-kjøringer som består eller finner brudd sender maksimalt én hendelse per repository per time; de hoppede kjøringene telles lokalt i `~/.archgate/telemetry-throttle.json` og rapporteres i neste hendelse som `runs_since_last_event`. Kjøringer som krasjer eller avbrytes sendes alltid.
 - **`init`**: editorvalg, om pluginen ble installert, om prosjektet allerede eksisterte. En separat engangshendelse `project_initialized` sendes med repovertsboksen, `repo_is_git` og et `repo_public`-flagg. For repoer bekreftet som offentlige på GitHub / GitLab / Bitbucket, inneholder denne hendelsen også fjern-URL, eier og reponavn -- se [Repoidentitet](#repoidentitet). Private og selvhostede repoer får aldri identitet delt.
