@@ -7,15 +7,7 @@
  * any lock or file error falls back to sending (best-effort).
  */
 
-import { randomUUID } from "node:crypto";
-import {
-  link,
-  readFile,
-  rename,
-  stat,
-  unlink,
-  writeFile,
-} from "node:fs/promises";
+import { rename } from "node:fs/promises";
 
 import { z } from "zod";
 
@@ -26,16 +18,17 @@ import {
   internalPath,
   tryCurrentDir,
 } from "./paths";
+import { withRefreshLock } from "./refresh-lock";
 import { hashRepoId } from "./repo";
 
 const THROTTLE_FILE = "telemetry-throttle.json";
-const LOCK_FILE = "telemetry-throttle.lock";
+const LOCK_DIR = "telemetry-throttle-lock";
 
-/** How long a run waits for the lock before sending without it. */
-const LOCK_WAIT_MS = 250;
-const LOCK_POLL_MS = 10;
-/** A lock older than this was left by a crashed run and is removed. */
-export const LOCK_STALE_MS = 5000;
+/**
+ * Lock timings: wait at most 250 ms, then decide without the lock; an entry
+ * untouched for 5 s was left by a crashed run and is reaped.
+ */
+export const LOCK_TIMINGS = { waitMs: 250, pollMs: 10, staleMs: 5000 };
 
 /** One event per repo per this window. */
 export const THROTTLE_WINDOW_MS = 60 * 60 * 1000;
@@ -81,7 +74,7 @@ export function throttleKey(repoId: string | null): string {
 /**
  * Decide whether this run sends its event, and record the decision. The
  * read-decide-write runs under a lock so overlapping runs cannot both send;
- * a run that cannot get the lock in time sends.
+ * a run that cannot get the lock in time decides without it.
  *
  * @param key - From {@link throttleKey}.
  * @param now - Current time in ms; injectable for tests. Defaults to the time
@@ -92,13 +85,13 @@ export async function consumeThrottle(
   key: string,
   now?: number
 ): Promise<ThrottleDecision> {
-  const token = await acquireLock(performance.now() + LOCK_WAIT_MS);
-  if (token === null) return { send: true, runsSinceLastEvent: 0 };
-  try {
-    return await decide(key, now ?? Date.now());
-  } finally {
-    await releaseLock(token);
-  }
+  // The shared entry-per-run lock (refresh-lock.ts) never removes another
+  // run's entry, so cleanup of a crashed run cannot break a live owner.
+  return withRefreshLock(
+    async () => decide(key, now ?? Date.now()),
+    internalPath(LOCK_DIR),
+    LOCK_TIMINGS
+  );
 }
 
 async function decide(key: string, now: number): Promise<ThrottleDecision> {
@@ -158,77 +151,4 @@ async function writeState(state: ThrottleState): Promise<boolean> {
     logDebug("Telemetry throttle state write failed (ignored):", String(err));
     return false;
   }
-}
-
-function lockPath(): string {
-  return internalPath(LOCK_FILE);
-}
-
-/**
- * Take the lock by creating its file exclusively, holding a token unique to
- * this attempt. Returns the token, or null if not taken in time.
- */
-async function acquireLock(deadline: number): Promise<string | null> {
-  const token = `${process.pid}-${randomUUID()}`;
-  try {
-    createPathIfNotExists(internalPath());
-    await writeFile(lockPath(), token, { flag: "wx" });
-    return token;
-  } catch (err) {
-    if (!isErrorCode(err, "EEXIST")) {
-      logDebug("Telemetry throttle lock failed (ignored):", String(err));
-      return null;
-    }
-  }
-  if (await removeStaleLock()) return acquireLock(deadline);
-  if (performance.now() >= deadline) {
-    logDebug("Telemetry throttle lock busy; sending without it");
-    return null;
-  }
-  await Bun.sleep(LOCK_POLL_MS);
-  return acquireLock(deadline);
-}
-
-/** Remove a lock left by a crashed run; true if the lock is gone. */
-async function removeStaleLock(): Promise<boolean> {
-  try {
-    const staleToken = await readFile(lockPath(), "utf8");
-    const { mtimeMs } = await stat(lockPath());
-    if (Date.now() - mtimeMs <= LOCK_STALE_MS) return false;
-    return await removeLockHolding(staleToken);
-  } catch (err) {
-    // ENOENT: released between our attempts, so retry the acquire at once.
-    logDebug("Telemetry throttle stale-lock check:", String(err));
-    return isErrorCode(err, "ENOENT");
-  }
-}
-
-async function releaseLock(token: string): Promise<void> {
-  try {
-    await removeLockHolding(token);
-  } catch (err) {
-    logDebug("Telemetry throttle lock release failed (ignored):", String(err));
-  }
-}
-
-/**
- * Remove the lock only if it still holds `token`. The lock is first renamed
- * aside (atomic), so another run's new lock can never be deleted: if the
- * token differs, it is linked back, which fails rather than overwrite a newer
- * lock. Returns whether the token's lock was removed.
- */
-async function removeLockHolding(token: string): Promise<boolean> {
-  const aside = `${lockPath()}.${randomUUID()}`;
-  await rename(lockPath(), aside);
-  try {
-    if ((await readFile(aside, "utf8")) === token) return true;
-    await link(aside, lockPath());
-    return false;
-  } finally {
-    await unlink(aside);
-  }
-}
-
-function isErrorCode(err: unknown, code: string): boolean {
-  return err instanceof Error && "code" in err && err.code === code;
 }
