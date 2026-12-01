@@ -174,4 +174,31 @@ describe("withRefreshLock heartbeat", () => {
       touchSpy.mockRestore();
     }
   });
+  test("keeps the holder's entry alive while a task outlasts staleMs", async () => {
+    const timings = { pollMs: 5, staleMs: 100, waitMs: 2_000 };
+    const order: string[] = [];
+    const first = withRefreshLock(
+      async () => {
+        order.push("first start");
+        await Bun.sleep(300);
+        order.push("first end");
+      },
+      lockDir,
+      timings
+    );
+    await Bun.sleep(20);
+    const second = withRefreshLock(
+      async () => {
+        order.push("second start");
+      },
+      lockDir,
+      timings
+    );
+    await Promise.all([first, second]);
+
+    // Without the keep-alive the waiter reaps the holder's entry after
+    // staleMs and runs while the first task is still working.
+    expect(order).toEqual(["first start", "first end", "second start"]);
+    expect(readdirSync(lockDir)).toEqual([]);
+  });
 });

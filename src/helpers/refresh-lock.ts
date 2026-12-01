@@ -222,9 +222,17 @@ export async function withRefreshLock<T>(
   }
   /* oxlint-enable no-await-in-loop */
 
+  // Keep the holder's entry fresh while the task runs, so a task that
+  // outlasts `staleMs` is never reaped as abandoned by a waiter.
+  const keepAlive = filed
+    ? setInterval(() => {
+        touchEntry(dir, own);
+      }, refreshMs)
+    : undefined;
   try {
     return await task();
   } finally {
+    clearInterval(keepAlive);
     if (filed) removeEntry(dir, own);
   }
 }
