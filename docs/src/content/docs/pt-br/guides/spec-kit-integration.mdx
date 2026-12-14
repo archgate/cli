@@ -1,0 +1,95 @@
+---
+title: Integração com Spec Kit
+description: Use a extensão do Archgate para o GitHub Spec Kit. Os planos citam seus ADRs, e o código é verificado contra as regras dos ADRs após a implementação.
+---
+
+O [GitHub Spec Kit](https://github.com/github/spec-kit) é um kit de ferramentas para desenvolvimento guiado por especificação. Você escreve uma spec, o agente a transforma em um plano e em tarefas, e depois as implementa. A [extensão do Archgate para o Spec Kit](https://github.com/archgate/spec-kit-extension) adiciona seus ADRs a esse fluxo.
+
+A extensão faz duas coisas. Antes da etapa de plano, ela passa ao agente as restrições de arquitetura dos seus ADRs. Depois da etapa de implementação, ela executa `archgate check` no código. A verificação usa as regras executáveis `.rules.ts` dos seus ADRs. Ela é determinística e dá o mesmo resultado que `archgate check` no CI. A extensão verifica o próprio código, e não apenas os documentos de especificação uns contra os outros.
+
+A extensão é open source, sob a licença Apache-2.0.
+
+## Requisitos
+
+- Spec Kit 1.5.0 ou mais recente
+- Archgate CLI 0.63.0 ou mais recente, disponível no seu PATH (veja [Instalação](/getting-started/installation/))
+- Um projeto com o diretório `.archgate/adrs/`. Execute `archgate init` para criá-lo.
+
+## Instalação
+
+Adicione a extensão a partir do arquivo da release:
+
+```bash
+specify extension add archgate --from https://github.com/archgate/spec-kit-extension/archive/refs/tags/v0.1.0.zip
+```
+
+Isso instala a versão 0.1.0 da extensão. O id dela é `archgate`.
+
+Para trabalhar na própria extensão, instale a partir de um clone local:
+
+```bash
+specify extension add --dev /path/to/spec-kit-extension
+```
+
+## Comandos
+
+A extensão adiciona três comandos. O Spec Kit os renderiza no formato de cada agente. No Claude Code eles aparecem como as skills `/speckit-archgate-context`, `/speckit-archgate-check` e `/speckit-archgate-adr`.
+
+| Comando                    | Quando executa                     | O que faz                                                   |
+| -------------------------- | ---------------------------------- | ----------------------------------------------------------- |
+| `speckit.archgate.context` | Hook obrigatório `before_plan`     | Informa o agente sobre os ADRs aplicáveis antes do plano    |
+| `speckit.archgate.check`   | Hook obrigatório `after_implement` | Executa `archgate check` e corrige violações no código novo |
+| `speckit.archgate.adr`     | Sob demanda                        | Registra decisões importantes do plano como novos ADRs      |
+
+### speckit.archgate.context
+
+Este comando executa antes da etapa de plano. Ele é somente leitura.
+
+1. Executa `archgate adr list --json` para listar os ADRs do projeto.
+2. Lê os ADRs relevantes com `archgate adr show <id>`.
+3. Escreve na conversa um resumo curto das restrições de arquitetura.
+
+O plano precisa então citar os IDs dos ADRs que segue. Se o plano precisar se desviar de um ADR, ele deve marcar o desvio como uma decisão em aberto.
+
+### speckit.archgate.check
+
+Este comando executa depois da etapa de implementação.
+
+1. Executa `archgate check --output json`.
+2. Corrige violações nos arquivos que a funcionalidade alterou. Faz no máximo três tentativas.
+3. Lista as violações preexistentes separadamente, para que você as distinga das novas.
+
+O comando nunca adiciona comentários `archgate-ignore`, nunca edita ADRs ou regras e nunca pula testes, a menos que você peça.
+
+Ele lê o código de saída de `archgate check`:
+
+| Código de saída | Significado                       |
+| --------------- | --------------------------------- |
+| `0`             | Todas as verificações passaram    |
+| `1`             | Uma ou mais violações encontradas |
+| `2`             | Erro interno no Archgate          |
+
+### speckit.archgate.adr
+
+Este comando executa apenas quando você pede.
+
+1. Encontra decisões importantes no `plan.md` que ainda não são cobertas por nenhum ADR.
+2. Pergunta quais delas você quer registrar.
+3. Redige cada ADR com as seções Context, Decision, Do's and Don'ts, Consequences, Compliance e References.
+4. Cria o ADR com `archgate adr create --title --domain --body --json`.
+
+Veja [Escrevendo ADRs](/guides/writing-adrs/) para o formato de ADR.
+
+## Desativar um hook
+
+Os dois hooks são registrados em `.specify/extensions.yml`. Para desativar um deles, defina `enabled: false` na entrada correspondente nesse arquivo.
+
+Se a CLI `archgate` não estiver instalada, ou se o projeto não tiver o diretório `.archgate/`, os hooks avisam e deixam o comando do Spec Kit continuar.
+
+## Mantenha a verificação no CI
+
+:::caution[Hooks não são um bloqueio]
+Os hooks do Spec Kit são instruções no prompt do agente. O Spec Kit não os impõe. Um agente pode pular um hook ou parar antes de terminá-lo.
+:::
+
+Mantenha `archgate check` no seu pipeline de CI como o bloqueio real. Veja [Integração com CI](/guides/ci-integration/) para a configuração. Os hooks detectam violações cedo, enquanto o agente ainda tem o contexto para corrigi-las. O CI garante que nada com violações seja mesclado.

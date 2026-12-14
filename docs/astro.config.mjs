@@ -238,6 +238,10 @@ export default defineConfig({
               label: "opencode Integration",
               slug: "guides/opencode-integration",
             },
+            {
+              label: "Spec Kit Integration",
+              slug: "guides/spec-kit-integration",
+            },
             { label: "Pre-commit Hooks", slug: "guides/pre-commit-hooks" },
             { label: "Security", slug: "guides/security" },
           ],
