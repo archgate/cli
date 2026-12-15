@@ -1,0 +1,95 @@
+---
+title: Spec Kit-integrasjon
+description: Bruk Archgate-utvidelsen for GitHub Spec Kit. Planer viser til ADR-ene dine, og koden sjekkes mot ADR-reglene etter implementeringen.
+---
+
+[GitHub Spec Kit](https://github.com/github/spec-kit) er et verktøysett for spesifikasjonsdrevet utvikling. Du skriver en spec, agenten gjør den om til en plan og oppgaver, og implementerer dem deretter. [Archgate-utvidelsen for Spec Kit](https://github.com/archgate/spec-kit-extension) legger ADR-ene dine inn i denne flyten.
+
+Utvidelsen gjør to ting. Før planleggingssteget gir den agenten arkitekturbegrensningene fra ADR-ene dine. Etter implementeringssteget kjører den `archgate check` på koden. Sjekken bruker de kjørbare `.rules.ts`-reglene i ADR-ene dine. Den er deterministisk og gir samme resultat som `archgate check` i CI. Utvidelsen sjekker selve koden, ikke bare spesifikasjonsdokumentene mot hverandre.
+
+Utvidelsen er åpen kildekode under Apache-2.0-lisensen.
+
+## Krav
+
+- Spec Kit 1.5.0 eller nyere
+- Archgate CLI 0.63.0 eller nyere, tilgjengelig på PATH (se [Installasjon](/getting-started/installation/))
+- Et prosjekt med katalogen `.archgate/adrs/`. Kjør `archgate init` for å opprette den.
+
+## Installasjon
+
+Legg til utvidelsen fra utgivelsesarkivet:
+
+```bash
+specify extension add archgate --from https://github.com/archgate/spec-kit-extension/archive/refs/tags/v0.1.0.zip
+```
+
+Dette installerer versjon 0.1.0 av utvidelsen. ID-en er `archgate`.
+
+For å jobbe med selve utvidelsen installerer du den fra en lokal klon:
+
+```bash
+specify extension add --dev /path/to/spec-kit-extension
+```
+
+## Kommandoer
+
+Utvidelsen legger til tre kommandoer. Spec Kit gjengir dem i formatet til hver agent. I Claude Code vises de som ferdighetene `/speckit-archgate-context`, `/speckit-archgate-check` og `/speckit-archgate-adr`.
+
+| Kommando                   | Når den kjører                      | Hva den gjør                                                    |
+| -------------------------- | ----------------------------------- | --------------------------------------------------------------- |
+| `speckit.archgate.context` | Obligatorisk `before_plan`-hook     | Gir agenten en oversikt over gjeldende ADR-er før planleggingen |
+| `speckit.archgate.check`   | Obligatorisk `after_implement`-hook | Kjører `archgate check` og retter brudd i ny kode               |
+| `speckit.archgate.adr`     | Når du ber om det                   | Registrerer viktige beslutninger fra planen som nye ADR-er      |
+
+### speckit.archgate.context
+
+Denne kommandoen kjører før planleggingssteget. Den bare leser.
+
+1. Den kjører `archgate adr list --json` for å liste ADR-ene i prosjektet.
+2. Den leser de relevante ADR-ene med `archgate adr show <id>`.
+3. Den skriver en kort oppsummering av arkitekturbegrensningene i samtalen.
+
+Planen må deretter vise til ID-ene til ADR-ene den følger. Hvis planen må avvike fra en ADR, må den merke avviket som en åpen beslutning.
+
+### speckit.archgate.check
+
+Denne kommandoen kjører etter implementeringssteget.
+
+1. Den kjører `archgate check --output json`.
+2. Den retter brudd i filene som funksjonen endret. Den gjør høyst tre forsøk.
+3. Den lister eksisterende brudd for seg, slik at du kan skille dem fra nye.
+
+Kommandoen legger aldri til `archgate-ignore`-kommentarer, endrer aldri ADR-er eller regler og hopper aldri over tester, med mindre du ber om det.
+
+Den leser avslutningskoden fra `archgate check`:
+
+| Avslutningskode | Betydning                        |
+| --------------- | -------------------------------- |
+| `0`             | Alle sjekker bestod              |
+| `1`             | Ett eller flere brudd ble funnet |
+| `2`             | Intern feil i Archgate           |
+
+### speckit.archgate.adr
+
+Denne kommandoen kjører bare når du ber om det.
+
+1. Den finner viktige beslutninger i `plan.md` som ingen ADR dekker ennå.
+2. Den spør deg hvilke av dem du vil registrere.
+3. Den lager et utkast til hver ADR med seksjonene Context, Decision, Do's and Don'ts, Consequences, Compliance og References.
+4. Den oppretter ADR-en fra Archgates mal med `archgate adr create --title --domain --json`, og skriver deretter det godkjente utkastet inn i den nye filen.
+
+Se [Skrive ADR-er](/guides/writing-adrs/) for ADR-formatet.
+
+## Slå av en hook
+
+Begge hookene er registrert i `.specify/extensions.yml`. For å slå av en av dem setter du `enabled: false` på oppføringen i den filen.
+
+Hvis `archgate`-CLI-en mangler, eller prosjektet ikke har en `.archgate/`-katalog, sier hookene fra og lar Spec Kit-kommandoen fortsette.
+
+## Behold sjekken i CI
+
+:::caution[Hooks er ikke en sperre]
+Spec Kit-hooks er instruksjoner i agentens prompt. Spec Kit håndhever dem ikke. En agent kan hoppe over en hook eller stoppe før den er ferdig.
+:::
+
+Behold `archgate check` i CI-pipelinen som den egentlige sperren. Se [CI-integrasjon](/guides/ci-integration/) for oppsettet. Hookene fanger brudd tidlig, mens agenten fortsatt har konteksten til å rette dem. CI sørger for at ingenting med brudd blir slått sammen.

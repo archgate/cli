@@ -30,6 +30,7 @@ Install standalone (no Node.js required): `curl -fsSL https://raw.githubusercont
 - [Guide: VS Code Plugin](https://cli.archgate.dev/guides/vscode-plugin/): Real-time ADR compliance in VS Code.
 - [Guide: GitHub Copilot Plugin](https://cli.archgate.dev/guides/copilot-cli-plugin/): Add architecture guardrails to the GitHub Copilot CLI and desktop app.
 - [Guide: Cursor Integration](https://cli.archgate.dev/guides/cursor-integration/): Configure Cursor IDE with Archgate agent rules and skills.
+- [Guide: Spec Kit Integration](https://cli.archgate.dev/guides/spec-kit-integration/): Use the Archgate extension for GitHub Spec Kit to brief plans on ADRs and check code against ADR rules.
 - [Guide: Pre-commit Hooks](https://cli.archgate.dev/guides/pre-commit-hooks/): Automatically check ADR compliance before every commit.
 - [Reference: CLI Commands](https://cli.archgate.dev/reference/cli-commands/): Complete reference for init, check, adr create/list/show, login, and more.
 - [Reference: Rule API](https://cli.archgate.dev/reference/rule-api/): TypeScript API reference for RuleSet with satisfies, RuleContext, and violation reporting.
@@ -489,6 +490,7 @@ Now that you have a working setup, dive deeper:
 - [Pre-commit Hooks](/guides/pre-commit-hooks/): Run checks locally before every commit.
 - [Claude Code Plugin](/guides/claude-code-plugin/): Give AI agents architecture-aware guardrails with role-based skills.
 - [Cursor Integration](/guides/cursor-integration/): Use Archgate with Cursor IDE for AI-assisted development.
+- [Spec Kit Integration](/guides/spec-kit-integration/): Bring your ADRs into GitHub Spec Kit plans and check the code after implementation.
 
 Want AI agents that automatically read your ADRs before coding? Run `archgate login` to sign in, then run `archgate init --install-plugin` to set up the plugin.
 
@@ -2314,6 +2316,101 @@ When you run `archgate upgrade`, the CLI downloads the release binary from GitHu
 ## Reporting vulnerabilities
 
 Please do not report security vulnerabilities through public GitHub issues. If you discover a security issue in Archgate, report it via [GitHub Security Advisories](https://github.com/archgate/cli/security/advisories/new), including a description of the vulnerability, steps to reproduce, affected versions, and any potential impact.
+
+---
+
+## Guides: Spec Kit Integration
+
+Source: https://cli.archgate.dev/guides/spec-kit-integration/
+
+[GitHub Spec Kit](https://github.com/github/spec-kit) is a toolkit for spec-driven development. You write a spec, the agent turns it into a plan and tasks, and then implements them. The [Archgate extension for Spec Kit](https://github.com/archgate/spec-kit-extension) adds your ADRs to that flow.
+
+The extension does two things. Before the plan step, it gives the agent the architecture constraints from your ADRs. After the implement step, it runs `archgate check` on the code. The check uses the executable `.rules.ts` rules of your ADRs. It is deterministic, and it gives the same result as `archgate check` in CI. The extension checks the code itself, not only the spec documents against each other.
+
+The extension is open source under the Apache-2.0 license.
+
+## Requirements
+
+- Spec Kit 1.5.0 or later
+- Archgate CLI 0.63.0 or later, available on your PATH (see [Installation](/getting-started/installation/))
+- A project with a `.archgate/adrs/` directory. Run `archgate init` to create one.
+
+## Install
+
+Add the extension from its release archive:
+
+```bash
+specify extension add archgate --from https://github.com/archgate/spec-kit-extension/archive/refs/tags/v0.1.0.zip
+```
+
+This installs version 0.1.0 of the extension. Its id is `archgate`.
+
+To work on the extension itself, install it from a local clone:
+
+```bash
+specify extension add --dev /path/to/spec-kit-extension
+```
+
+## Commands
+
+The extension adds three commands. Spec Kit renders them in the format of each agent. In Claude Code they appear as the skills `/speckit-archgate-context`, `/speckit-archgate-check`, and `/speckit-archgate-adr`.
+
+| Command                    | When it runs                     | What it does                                            |
+| -------------------------- | -------------------------------- | ------------------------------------------------------- |
+| `speckit.archgate.context` | Mandatory `before_plan` hook     | Briefs the agent on the ADRs that apply before planning |
+| `speckit.archgate.check`   | Mandatory `after_implement` hook | Runs `archgate check` and fixes violations in new code  |
+| `speckit.archgate.adr`     | On request                       | Records significant decisions from the plan as new ADRs |
+
+### speckit.archgate.context
+
+This command runs before the plan step. It is read-only.
+
+1. It runs `archgate adr list --json` to list the ADRs in the project.
+2. It reads the relevant ADRs with `archgate adr show <id>`.
+3. It writes a short brief of the architecture constraints into the conversation.
+
+The plan must then cite the ADR IDs it follows. If the plan needs to deviate from an ADR, it must flag the deviation as an open decision.
+
+### speckit.archgate.check
+
+This command runs after the implement step.
+
+1. It runs `archgate check --output json`.
+2. It fixes violations in the files that the feature touched. It makes at most three attempts.
+3. It lists pre-existing violations separately, so you can tell them apart from new ones.
+
+The command never adds `archgate-ignore` comments, never edits ADRs or rules, and never skips tests, unless you ask it to.
+
+It reads the exit code of `archgate check`:
+
+| Exit code | Meaning                      |
+| --------- | ---------------------------- |
+| `0`       | All checks passed            |
+| `1`       | One or more violations found |
+| `2`       | Internal error in Archgate   |
+
+### speckit.archgate.adr
+
+This command runs only when you ask for it.
+
+1. It finds significant decisions in `plan.md` that no ADR covers yet.
+2. It asks you which of them to record.
+3. It drafts each ADR with the sections Context, Decision, Do's and Don'ts, Consequences, Compliance, and References.
+4. It creates the ADR from Archgate's template with `archgate adr create --title --domain --json`, then writes the approved draft into the new file.
+
+See [Writing ADRs](/guides/writing-adrs/) for the ADR format.
+
+## Disable a hook
+
+Both hooks are registered in `.specify/extensions.yml`. To turn one off, set `enabled: false` on its entry in that file.
+
+If the `archgate` CLI is missing, or the project has no `.archgate/` directory, the hooks say so and let the Spec Kit command continue.
+
+## Keep the check in CI
+
+Spec Kit hooks are instructions in the agent prompt. Spec Kit does not enforce them. An agent can skip a hook or stop before it finishes.
+
+Keep `archgate check` in your CI pipeline as the real gate. See [CI Integration](/guides/ci-integration/) for the setup. The hooks catch violations early, while the agent still has the context to fix them. CI makes sure nothing is merged with violations.
 
 ---
 
