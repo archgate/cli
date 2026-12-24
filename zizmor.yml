@@ -11,4 +11,8 @@
 # - `artipacked` on checkouts in release.yml, update-lock.yaml,
 #   update-llms.yaml, publish-shims.yml: those jobs push via git and need the
 #   persisted (scoped) token.
+# - release.yml `dangerous-triggers`: simple-release takes its commands from
+#   release PR comments. The `check` job runs only for owners, members and
+#   collaborators, checks out the default branch, and never interpolates the
+#   comment body.
 rules: {}

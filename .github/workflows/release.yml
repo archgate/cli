@@ -1,7 +1,7 @@
 name: Release
 
 on:
-  issue_comment:
+  issue_comment: # zizmor: ignore[dangerous-triggers]
     types: [created, deleted]
   push:
     branches:
@@ -20,6 +20,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     name: Context check
+    # Comments reach this job's write token only from the roles whose commands
+    # simple-release honours; `pull-request` and `release` skip along with it.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.issue.pull_request &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
     permissions:
       contents: read
     outputs:
