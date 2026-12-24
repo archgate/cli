@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Archgate
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
@@ -13,7 +13,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import * as pathsModule from "../../src/helpers/paths";
 import {
   consumeThrottle,
   LOCK_TIMINGS,
@@ -237,25 +236,8 @@ describe("telemetry-throttle", () => {
       expect(throttleKey("0f1e2d3c4b5a6978")).toBe("repo:0f1e2d3c4b5a6978");
     });
 
-    test.each([null, ""])(
-      "falls back to a hashed path when the repo id is %p",
-      (repoId) => {
-        expect(throttleKey(repoId)).toMatch(/^path:[0-9a-f]{16}$/u);
-      }
-    );
-
-    test("falls back to the cwd when the project lookup throws", () => {
-      const spy = spyOn(pathsModule, "findProjectRoot").mockImplementation(
-        () => {
-          throw new Error("cwd deleted");
-        }
-      );
-      try {
-        expect(throttleKey(null)).toMatch(/^path:[0-9a-f]{16}$/u);
-        expect(spy).toHaveBeenCalledTimes(1);
-      } finally {
-        spy.mockRestore();
-      }
+    test.each([null, ""])("shares one key when the repo id is %p", (repoId) => {
+      expect(throttleKey(repoId)).toBe("no-repo");
     });
   });
 });

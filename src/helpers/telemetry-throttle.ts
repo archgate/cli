@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Archgate
 /**
- * telemetry-throttle.ts — Sends at most one `check` event per repo per hour.
+ * telemetry-throttle.ts — Sends at most one `check` event per repo per hour;
+ * runs without a `repo_id` share one limit per install.
  * Skipped runs are counted in `~/.archgate/telemetry-throttle.json` and sent
  * on the next event as `runs_since_last_event`. A lock file serializes runs;
  * any lock or file error falls back to sending (best-effort).
@@ -12,14 +13,8 @@ import { rename, rm } from "node:fs/promises";
 import { z } from "zod";
 
 import { logDebug } from "./log";
-import {
-  createPathIfNotExists,
-  findProjectRoot,
-  internalPath,
-  tryCurrentDir,
-} from "./paths";
+import { createPathIfNotExists, internalPath } from "./paths";
 import { withRefreshLock } from "./refresh-lock";
-import { hashRepoId } from "./repo";
 
 const THROTTLE_FILE = "telemetry-throttle.json";
 const LOCK_DIR = "telemetry-throttle-lock";
@@ -50,25 +45,17 @@ export interface ThrottleDecision {
   runsSinceLastEvent: number;
 }
 
+/** Shared key for every run without a `repo_id`. */
+const NO_REPO_KEY = "no-repo";
+
 /**
- * Build the throttle key for a run. Uses the hashed `repo_id` when the repo
- * has a parseable origin remote, otherwise a hash of the project root (or
- * cwd) path, so repos without a remote are still throttled per directory.
+ * Build the throttle key for a run: the hashed `repo_id`, or one key shared
+ * by all runs without it (outside git, or no parseable origin remote). The
+ * project path is not part of the key: test suites run `check` in a new temp
+ * directory each time, and a key per path would let every run through.
  */
 export function throttleKey(repoId: string | null): string {
-  if (repoId !== null && repoId !== "") return `repo:${repoId}`;
-  let dir: string | null = null;
-  try {
-    dir = findProjectRoot();
-  } catch (err) {
-    // Deleted cwd: findProjectRoot throws a UserError — fall through.
-    logDebug(
-      "Telemetry throttle project lookup failed (ignored):",
-      String(err)
-    );
-  }
-  dir ??= tryCurrentDir() ?? "unknown";
-  return `path:${hashRepoId(dir)}`;
+  return repoId === null || repoId === "" ? NO_REPO_KEY : `repo:${repoId}`;
 }
 
 /**
