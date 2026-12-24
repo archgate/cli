@@ -194,14 +194,25 @@ describe("telemetry command_completed", () => {
       expect(captures()[1].properties.runs_since_last_event).toBe(9);
     });
 
-    test("throttles by project path when the repo has no repo_id", async () => {
+    test("throttles runs without a repo_id even when each uses a new directory", async () => {
       repoSpy.mockResolvedValue({ ...FAKE_REPO, repoId: null });
       await telemetryModule.initTelemetry();
 
-      await checkRun(0, T0);
-      await checkRun(0, T0 + 1000);
-
+      const originalCwd = process.cwd();
+      try {
+        await runSequentially(
+          Array.from({ length: 5 }, (_, i) => async () => {
+            process.chdir(mkdtempSync(join(tempDir, "project-")));
+            await checkRun(1, T0 + i * 1000);
+          })
+        );
+      } finally {
+        process.chdir(originalCwd);
+      }
       expect(captures()).toHaveLength(1);
+
+      await checkRun(1, T0 + THROTTLE_WINDOW_MS);
+      expect(captures()[1].properties.runs_since_last_event).toBe(4);
     });
 
     test.each([2, 130])(
