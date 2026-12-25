@@ -1,3 +1,9 @@
+## [0.63.1](https://github.com/archgate/cli/compare/v0.63.0...v0.63.1) (2026-12-25)
+
+### Bug Fixes
+
+* **telemetry:** throttle check runs that have no repo id per install ([#699](https://github.com/archgate/cli/issues/699)) ([b936c17](https://github.com/archgate/cli/commit/b936c1771f2122c0f9a7c29216e16fe1cf3b2323)), references [#692](https://github.com/archgate/cli/issues/692) [#691](https://github.com/archgate/cli/issues/691)
+
 ## [0.63.0](https://github.com/archgate/cli/compare/v0.62.0...v0.63.0) (2026-12-01)
 
 ### Features
