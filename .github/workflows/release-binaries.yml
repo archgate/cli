@@ -30,9 +30,10 @@ jobs:
             artifact: archgate-darwin-arm64
             os: macos-latest
             binary_name: archgate
+          # Cross-compiled; the verify step runs it through Rosetta 2.
           - target: bun-darwin-x64
             artifact: archgate-darwin-x64
-            os: macos-15-intel
+            os: macos-latest
             binary_name: archgate
           - target: bun-linux-x64
             artifact: archgate-linux-x64
@@ -68,6 +69,10 @@ jobs:
       - name: Build binary
         run: |
           bun build src/cli.ts --compile --bytecode --compile-exec-argv=--use-system-ca --minify --target ${{ matrix.target }} --outfile dist/${{ matrix.artifact }}
+
+      - name: Verify binary runs
+        shell: bash
+        run: ./dist/${{ matrix.binary_name == 'archgate.exe' && format('{0}.exe', matrix.artifact) || matrix.artifact }} --version
 
       - name: Prepare release asset (Unix)
         if: runner.os != 'Windows'

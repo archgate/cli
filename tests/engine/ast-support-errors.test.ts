@@ -60,12 +60,16 @@ describe("probeInterpreter timeout", () => {
   }
 
   /**
-   * Wrap `Bun.spawn` so the probe still spawns its real subprocess while every
-   * `kill()` made against that subprocess is counted. Counting is the only way
-   * to observe the cleanup — the timed-out candidate is otherwise indistinguishable
-   * from one that simply exited non-zero.
+   * Wrap `Bun.spawn` so the probe spawns a real subprocess that stays alive
+   * until killed, and count every `kill()` made against it. A candidate that
+   * answered would race the timeout. Counting is the only way to observe the
+   * cleanup — the timed-out candidate is otherwise indistinguishable from one
+   * that simply exited non-zero.
    */
-  function countProbeKills(): { kills: () => number; restore: () => void } {
+  function countHangingProbeKills(): {
+    kills: () => number;
+    restore: () => void;
+  } {
     const realSpawn = Bun.spawn;
     let killCount = 0;
     const spy = spyOn(Bun, "spawn");
@@ -73,7 +77,11 @@ describe("probeInterpreter timeout", () => {
     // expressible in a single mock implementation signature.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     spy.mockImplementation(((...args: Parameters<typeof Bun.spawn>) => {
-      const proc = realSpawn(...args);
+      const options = args[1];
+      const proc = realSpawn(
+        [process.execPath, "-e", "setTimeout(() => {}, 30_000)"],
+        options
+      );
       const realKill = proc.kill.bind(proc);
       proc.kill = (...killArgs: Parameters<typeof proc.kill>): void => {
         killCount++;
@@ -90,10 +98,8 @@ describe("probeInterpreter timeout", () => {
   }
 
   test("kills a candidate that outlives the probe timeout and moves on", async () => {
-    // process.execPath is the running bun binary — it exists and would
-    // normally answer `--version`, so only the timeout can reject it.
     const restoreTimer = installImmediateProbeTimer();
-    const spawns = countProbeKills();
+    const spawns = countHangingProbeKills();
 
     try {
       expect(await probeInterpreter([process.execPath])).toBeNull();

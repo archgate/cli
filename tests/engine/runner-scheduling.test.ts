@@ -138,6 +138,9 @@ describe("runChecks scheduling", () => {
     const light = result.results.find((r) => r.adrId === "SCHED-001");
     const heavy = result.results.find((r) => r.adrId === "SCHED-002");
     expect(heavy?.durationMs).toBeGreaterThanOrEqual(80);
-    expect(light?.durationMs).toBeLessThan(50);
+    // Overlapping clocks would charge more time than the whole run took.
+    expect(
+      (light?.durationMs ?? Infinity) + (heavy?.durationMs ?? Infinity)
+    ).toBeLessThanOrEqual(result.totalDurationMs);
   });
 });
