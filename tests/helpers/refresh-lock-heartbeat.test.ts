@@ -31,12 +31,15 @@ const HOLDER = `${String(1).padStart(15, "0")}-00000000-0000-4000-8000-000000000
 interface VirtualClock {
   /** Virtual milliseconds slept so far. */
   elapsed: () => number;
-  restore: () => void;
 }
+
+/** Undoes the installed clock; the suite's teardown runs it. */
+let restoreClock: (() => void) | undefined;
 
 /**
  * Replace the wall clock, the monotonic clock, and `Bun.sleep` with one
- * virtual clock. Install it before filing entries, whose ages it measures.
+ * virtual clock until the test ends. Install it before filing entries, whose
+ * ages it measures.
  *
  * @param lateMs - How much longer than requested every sleep lasts.
  * @param onAdvance - Runs after each sleep with the virtual time elapsed.
@@ -51,23 +54,21 @@ function installVirtualClock({
   const wall = Date.now();
   const mono = performance.now();
   let elapsed = 0;
+  const monoSpy = spyOn(performance, "now");
+  const sleepSpy = spyOn(Bun, "sleep");
+  restoreClock = () => {
+    sleepSpy.mockRestore();
+    monoSpy.mockRestore();
+    setSystemTime();
+  };
   setSystemTime(new Date(wall));
-  const monoSpy = spyOn(performance, "now").mockImplementation(
-    () => mono + elapsed
-  );
-  const sleepSpy = spyOn(Bun, "sleep").mockImplementation(async (ms) => {
+  monoSpy.mockImplementation(() => mono + elapsed);
+  sleepSpy.mockImplementation(async (ms) => {
     elapsed += Number(ms) + lateMs;
     setSystemTime(new Date(wall + elapsed));
     onAdvance?.(elapsed);
   });
-  return {
-    elapsed: () => elapsed,
-    restore: () => {
-      sleepSpy.mockRestore();
-      monoSpy.mockRestore();
-      setSystemTime();
-    },
-  };
+  return { elapsed: () => elapsed };
 }
 
 // A waiter refreshes its entry while it polls, because other callers remove
@@ -82,6 +83,8 @@ describe("withRefreshLock heartbeat", () => {
   });
 
   afterEach(() => {
+    restoreClock?.();
+    restoreClock = undefined;
     safeRmSync(tempDir);
   });
 
@@ -116,7 +119,6 @@ describe("withRefreshLock heartbeat", () => {
       expect(clock.elapsed()).toBeLessThan(60);
     } finally {
       touchSpy.mockRestore();
-      clock.restore();
     }
   });
 
@@ -137,7 +139,6 @@ describe("withRefreshLock heartbeat", () => {
       expect(clock.elapsed()).toBeLessThan(60);
     } finally {
       touchSpy.mockRestore();
-      clock.restore();
     }
   });
 
@@ -180,7 +181,6 @@ describe("withRefreshLock heartbeat", () => {
         expect(gaps.filter((gap) => gap >= 400)).toEqual([]);
       } finally {
         touchSpy.mockRestore();
-        clock.restore();
       }
     }
   );
