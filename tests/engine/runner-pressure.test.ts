@@ -86,7 +86,8 @@ const lightAdr = makeLoadedAdr(
 /**
  * Assert that no rule was charged for another rule's work: the light rule
  * stayed inside its budget, and the per-rule durations fit in the whole run,
- * which overlapping clocks would exceed. Neither depends on machine speed.
+ * which overlapping clocks would exceed. Exact per-rule attribution is covered
+ * on a virtual clock in runner-scheduling.test.ts.
  */
 function expectOwnWorkOnly(result: CheckResult): void {
   const light = result.results.find((r) => r.adrId === "PRESS-LIGHT");

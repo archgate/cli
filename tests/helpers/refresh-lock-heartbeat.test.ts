@@ -219,27 +219,37 @@ describe("withRefreshLock heartbeat", () => {
   // outcome independent of how promptly the refresh timer fires.
   test("keeps the holder's entry fresh for as long as its task runs", async () => {
     const abandoned = new Date(0);
+    const staleMs = 100;
+    const intervalSpy = spyOn(globalThis, "setInterval");
     let refreshes = 0;
-    await withRefreshLock(
-      async () => {
-        const path = join(lockDir, readdirSync(lockDir)[0]);
-        const giveUpAt = performance.now() + 20_000;
-        fs.utimesSync(path, abandoned, abandoned);
-        while (refreshes < 2 && performance.now() < giveUpAt) {
-          // oxlint-disable-next-line no-await-in-loop -- polling for a timer
-          await Bun.sleep(5);
-          if (statSync(path).mtimeMs > 0) {
-            refreshes += 1;
-            fs.utimesSync(path, abandoned, abandoned);
+    try {
+      await withRefreshLock(
+        async () => {
+          const path = join(lockDir, readdirSync(lockDir)[0]);
+          const giveUpAt = performance.now() + 20_000;
+          fs.utimesSync(path, abandoned, abandoned);
+          while (refreshes < 2 && performance.now() < giveUpAt) {
+            // oxlint-disable-next-line no-await-in-loop -- polling for a timer
+            await Bun.sleep(5);
+            if (statSync(path).mtimeMs > 0) {
+              refreshes += 1;
+              fs.utimesSync(path, abandoned, abandoned);
+            }
           }
-        }
-      },
-      lockDir,
-      { staleMs: 100 }
-    );
+        },
+        lockDir,
+        { staleMs }
+      );
 
-    expect(refreshes).toBe(2);
-    expect(readdirSync(lockDir)).toEqual([]);
+      expect(refreshes).toBe(2);
+      // The requested period leaves room for a late refresh before expiry.
+      const periods = intervalSpy.mock.calls.map(([, ms]) => ms);
+      expect(periods).toHaveLength(1);
+      expect(periods[0]).toBeLessThanOrEqual(staleMs / 2);
+      expect(readdirSync(lockDir)).toEqual([]);
+    } finally {
+      intervalSpy.mockRestore();
+    }
   });
 
   test("bounds the first wait when the wall clock stands still", async () => {

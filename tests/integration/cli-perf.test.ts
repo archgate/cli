@@ -29,13 +29,16 @@ const FAST_COMMAND_MAX_MS = 4000;
  * leak lives on. `ARCHGATE_TELEMETRY` stays unset to exercise the enabled path.
  *
  * @param args - Arguments passed to the CLI after the script path.
+ * @param timeoutMs - Kill the command after this long and report the time.
  * @returns Wall-clock milliseconds from spawn to process exit.
+ * @throws When the command fails by itself, since a crash can look fast.
  */
-async function timeCli(args: string[]): Promise<number> {
+async function timeCli(args: string[], timeoutMs: number): Promise<number> {
   const start = performance.now();
   const proc = Bun.spawn(["bun", "run", CLI_PATH, ...args], {
     stdout: "pipe",
     stderr: "pipe",
+    timeout: timeoutMs,
     env: {
       ...process.env,
       NO_COLOR: "1",
@@ -46,22 +49,30 @@ async function timeCli(args: string[]): Promise<number> {
     },
   });
 
-  // Drain streams so the spawn can exit cleanly even if stdout/stderr
-  // fills a pipe buffer. We don't assert on content here — other tests
-  // cover correctness.
-  await Promise.all([
+  // Drained concurrently with the exit wait so a full pipe cannot block it.
+  const [stdout, stderr, exitCode] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
-  return performance.now() - start;
+  const elapsed = performance.now() - start;
+  if (exitCode !== 0 && elapsed < timeoutMs) {
+    throw new Error(
+      `\`archgate ${args.join(" ")}\` exited with ${exitCode}:\n${stdout}${stderr}`
+    );
+  }
+  return elapsed;
 }
 
 /** Runs a command gets to meet its budget before the test fails. */
 const MAX_ATTEMPTS = 5;
 
+/** Window all runs share, inside the suite's 60s per-test timeout. */
+const RETRY_WINDOW_MS = 45_000;
+
 /**
- * Time a command until one run meets the budget or the attempts run out.
+ * Time a command until one run meets the budget, or the attempts or the
+ * retry window run out.
  *
  * @param args - Arguments passed to the CLI.
  * @param budgetMs - Budget the fastest run must stay under.
@@ -74,9 +85,16 @@ async function fastestRun(
   likelyCause: string
 ): Promise<{ fastest: number; message: string }> {
   const samples: number[] = [];
-  while (samples.length < MAX_ATTEMPTS && !samples.some((s) => s < budgetMs)) {
+  let remainingMs = RETRY_WINDOW_MS;
+  while (
+    samples.length < MAX_ATTEMPTS &&
+    remainingMs >= budgetMs &&
+    !samples.some((s) => s < budgetMs)
+  ) {
     // oxlint-disable-next-line no-await-in-loop -- runs are serial on purpose
-    samples.push(await timeCli(args));
+    const elapsed = await timeCli(args, remainingMs);
+    samples.push(elapsed);
+    remainingMs -= Math.ceil(elapsed);
   }
   return {
     fastest: Math.min(...samples),
