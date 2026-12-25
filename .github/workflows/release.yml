@@ -1,8 +1,6 @@
 name: Release
 
 on:
-  issue_comment:
-    types: [created, deleted]
   push:
     branches:
       - main
