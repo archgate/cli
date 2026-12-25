@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Archgate
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import * as gitFiles from "../../src/engine/git-files";
 import type { LoadResult } from "../../src/engine/loader";
 import { runChecks } from "../../src/engine/runner";
 import type { AdrDocument } from "../../src/formats/adr";
@@ -101,7 +102,18 @@ describe("runChecks scheduling", () => {
     ]);
   });
 
+  // A virtual clock makes each rule's charge exact: only the heavy rule and
+  // the setup before each ADR move it, so a shared or early clock shows up.
   test("a rule's durationMs covers only its own work", async () => {
+    let now = 0;
+    const clock = spyOn(performance, "now").mockImplementation(() => now);
+    const setup = spyOn(gitFiles, "resolveScopedFiles").mockImplementation(
+      // oxlint-disable-next-line require-await -- matches the async signature
+      async () => {
+        now += 1_000;
+        return [];
+      }
+    );
     const lightAdr = makeLoadedAdr(
       {
         rules: {
@@ -121,10 +133,7 @@ describe("runChecks scheduling", () => {
           heavy: {
             description: "Blocks the thread like a large parse",
             async check() {
-              const end = performance.now() + 100;
-              while (performance.now() < end) {
-                // Synchronous CPU work.
-              }
+              now += 100;
               await sleep(0);
             },
           },
@@ -133,11 +142,17 @@ describe("runChecks scheduling", () => {
       { id: "SCHED-002" }
     );
 
-    const result = await runChecks(tempDir, [lightAdr, heavyAdr]);
+    try {
+      const result = await runChecks(tempDir, [lightAdr, heavyAdr]);
 
-    const light = result.results.find((r) => r.adrId === "SCHED-001");
-    const heavy = result.results.find((r) => r.adrId === "SCHED-002");
-    expect(heavy?.durationMs).toBeGreaterThanOrEqual(80);
-    expect(light?.durationMs).toBeLessThan(50);
+      expect(result.results.map((r) => [r.adrId, r.durationMs])).toEqual([
+        ["SCHED-001", 0],
+        ["SCHED-002", 100],
+      ]);
+      expect(result.totalDurationMs).toBe(2_100);
+    } finally {
+      setup.mockRestore();
+      clock.mockRestore();
+    }
   });
 });
