@@ -184,11 +184,15 @@ describe("scanProjectFiles", () => {
   });
 
   test("restarts the walk when a directory disappears mid-scan", async () => {
-    // Scanning a directory that is gone yields the same ENOENT rejection as
-    // one removed mid-walk, without depending on a race.
+    // Yields a path before failing, so a listing that keeps results from the
+    // abandoned walk contains "a.ts" twice.
     const vanished = new Bun.Glob("**/*").scan({ cwd: missingDir, dot: true });
+    async function* interruptedWalk() {
+      yield "a.ts";
+      yield* vanished;
+    }
     const scanSpy = spyOn(Bun.Glob.prototype, "scan").mockImplementationOnce(
-      () => vanished
+      interruptedWalk
     );
     try {
       expect(await scanProjectFiles(tempDir, "**/*.ts")).toEqual(["a.ts"]);
@@ -199,11 +203,19 @@ describe("scanProjectFiles", () => {
   });
 
   test("reports a user error instead of a partial listing when the tree keeps changing", async () => {
-    const error = await scanProjectFiles(missingDir, "**/*.ts").catch(
-      (err: unknown) => err
-    );
-    expect(error).toBeInstanceOf(UserError);
-    expect(String(error)).toContain("directories were removed while scanning");
+    const scanSpy = spyOn(Bun.Glob.prototype, "scan");
+    try {
+      const error = await scanProjectFiles(missingDir, "**/*.ts").catch(
+        (err: unknown) => err
+      );
+      expect(error).toBeInstanceOf(UserError);
+      expect(String(error)).toContain(
+        "directories were removed while scanning"
+      );
+      expect(scanSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      scanSpy.mockRestore();
+    }
   });
 
   test("propagates failures other than a missing directory", async () => {
