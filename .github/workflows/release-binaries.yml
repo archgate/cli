@@ -1,13 +1,9 @@
 name: Release Binaries
 
+# Called by release.yml before anything is published. Every file a release needs
+# leaves here as a run artifact, so the release can go out complete.
 on:
-  release:
-    types: [published]
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Release tag to build (e.g. v0.1.0)"
-        required: true
+  workflow_call:
 
 permissions: {}
 
@@ -19,7 +15,7 @@ jobs:
     name: Build ${{ matrix.artifact }}
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
     strategy:
@@ -48,7 +44,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
           persist-credentials: false
 
       - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
@@ -105,44 +100,27 @@ jobs:
         with:
           subject-path: ${{ matrix.artifact }}.zip
 
-      - name: Upload release asset (Unix)
+      - name: Add Sigstore bundle (Unix)
         if: runner.os != 'Windows'
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
           BUNDLE_PATH: ${{ steps.attest-unix.outputs.bundle-path }}
-        run: |
-          cp "$BUNDLE_PATH" "${{ matrix.artifact }}.tar.gz.sigstore.json"
-          gh release upload "$TAG" \
-            "${{ matrix.artifact }}.tar.gz" \
-            "${{ matrix.artifact }}.tar.gz.sha256" \
-            "${{ matrix.artifact }}.tar.gz.sigstore.json" \
-            --clobber
+        run: cp "$BUNDLE_PATH" "${{ matrix.artifact }}.tar.gz.sigstore.json"
 
-      - name: Upload release asset (Windows)
+      - name: Add Sigstore bundle (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
           BUNDLE_PATH: ${{ steps.attest-win.outputs.bundle-path }}
-        run: |
-          Copy-Item "$env:BUNDLE_PATH" "${{ matrix.artifact }}.zip.sigstore.json"
-          gh release upload "$env:TAG" "${{ matrix.artifact }}.zip" "${{ matrix.artifact }}.zip.sha256" "${{ matrix.artifact }}.zip.sigstore.json" --clobber
+        run: Copy-Item "$env:BUNDLE_PATH" "${{ matrix.artifact }}.zip.sigstore.json"
 
-      - name: Upload digest for SLSA provenance (Unix)
-        if: runner.os != 'Windows'
+      - name: Upload release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: digest-${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.tar.gz.sha256
-
-      - name: Upload digest for SLSA provenance (Windows)
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: digest-${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}.zip.sha256
+          name: release-asset-${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.tar.gz*
+            ${{ matrix.artifact }}.zip*
+          if-no-files-found: error
 
   # Portable executable winget installs. Cross-compiled from the Go shim, so it
   # builds on Linux even though the artifact is Windows-only.
@@ -151,7 +129,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
     env:
@@ -159,7 +137,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
           persist-credentials: false
 
       - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
@@ -188,24 +165,17 @@ jobs:
         with:
           subject-path: archgate-shim-win32-x64.exe
 
-      - name: Upload release asset
+      - name: Add Sigstore bundle
         env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
           BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
-        run: |
-          cp "$BUNDLE_PATH" "$ARTIFACT.sigstore.json"
-          gh release upload "$TAG" \
-            "$ARTIFACT" \
-            "$ARTIFACT.sha256" \
-            "$ARTIFACT.sigstore.json" \
-            --clobber
+        run: cp "$BUNDLE_PATH" "$ARTIFACT.sigstore.json"
 
-      - name: Upload digest for SLSA provenance
+      - name: Upload release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: digest-archgate-shim-win32-x64
-          path: archgate-shim-win32-x64.exe.sha256
+          name: release-asset-archgate-shim-win32-x64
+          path: archgate-shim-win32-x64.exe*
+          if-no-files-found: error
 
   combine-hashes:
     name: Combine hashes for provenance
@@ -215,10 +185,10 @@ jobs:
     outputs:
       digests: ${{ steps.combine.outputs.digests }}
     steps:
-      - name: Download all digest artifacts
+      - name: Download release assets
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: digest-*
+          pattern: release-asset-*
           merge-multiple: true
 
       - name: Combine digests
@@ -230,7 +200,9 @@ jobs:
           DIGESTS=$(cat ./*.sha256 | tr -d '\r' | base64 -w0)
           echo "digests=$DIGESTS" >> "$GITHUB_OUTPUT"
 
-  # SLSA provenance — generates .intoto.jsonl and uploads it to the release.
+  # SLSA provenance — stores multiple.intoto.jsonl as a run artifact. The
+  # generator's own upload job stays off, but GitHub still checks that the caller
+  # grants the `contents: write` it declares.
   provenance:
     name: SLSA provenance
     needs: combine-hashes
@@ -245,22 +217,5 @@ jobs:
     uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0 # zizmor: ignore[unpinned-uses]
     with:
       base64-subjects: "${{ needs.combine-hashes.outputs.digests }}"
-      upload-assets: true
-      upload-tag-name: ${{ github.event.release.tag_name || inputs.tag }}
-
-  # Dispatch publish-shims.yml once binaries + provenance are confirmed
-  # uploaded, instead of racing it via a shared `release: published` trigger.
-  trigger-shim-publish:
-    name: Trigger shim publishing
-    needs: provenance
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write # required by `gh workflow run` to dispatch publish-shims.yml
-    steps:
-      - name: Dispatch publish-shims.yml
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: |
-          gh workflow run publish-shims.yml --repo archgate/cli -f tag="$TAG"
+      provenance-name: multiple.intoto.jsonl
+      upload-assets: false

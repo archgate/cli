@@ -181,10 +181,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if (-not $env:ARCHGATE_VERSION) {
-            # Find the newest release that already has the Windows asset uploaded.
-            # On release-commit pushes the Validate and Release workflows start
-            # concurrently, so the latest tag may exist before its binaries are
-            # uploaded by release-binaries.yml — hitting a 404.
+            # Find the newest release that already has the Windows asset.
             $asset = "archgate-win32-x64.zip"
             $tags = gh release list --limit 5 --json tagName --jq '.[].tagName' 2>$null
             if ($LASTEXITCODE -ne 0 -or -not $tags) {

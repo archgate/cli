@@ -69,13 +69,31 @@ jobs:
     name: Pull request
     permissions:
       contents: read
-    needs: check
-    if: needs.check.outputs.workflow == 'pull-request'
-    # Shares one group with `release`: both push the release branch.
+      actions: read # list release runs
+    # Also runs after a release, to pick up commits pushed while it was building.
+    needs: [check, release]
+    if: >-
+      !cancelled() &&
+      (needs.check.outputs.workflow == 'pull-request' || needs.release.result == 'success')
+    # One run at a time: this job pushes the release branch.
     concurrency:
       group: release-branch-${{ github.ref_name }}
       cancel-in-progress: false
     steps:
+      # The version on main has no tag until its release is published. Refreshing
+      # the PR before that would list the same changes under the next version.
+      - name: Look for a release in progress
+        id: in_progress
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml \
+            --branch "$GITHUB_REF_NAME" --limit 30 --json databaseId,displayTitle,status \
+            --jq '[.[] | select(.status != "completed" and .databaseId != (env.GITHUB_RUN_ID | tonumber) and (.displayTitle | startswith("chore(release):")))] | length')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" != "0" ]; then
+            echo "::notice::A release is in progress and refreshes the release PR when it finishes."
+          fi
       # Use a GitHub App installation token (not GITHUB_TOKEN) so the push to the
       # release branch triggers downstream `pull_request` events on the release PR.
       # GITHUB_TOKEN-authored pushes are intentionally muted by GitHub to prevent
@@ -102,6 +120,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
         with:
           token: ${{ steps.generate_token.outputs.token }}
+          # Branch head, not the commit that started the run: main may have moved
+          # while a release was building.
+          ref: ${{ github.ref_name }}
       - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
         with:
           auto-install: true
@@ -131,68 +152,85 @@ jobs:
           HOOK
           chmod +x .git/hooks/prepare-commit-msg
       - name: Create or update pull request
+        if: steps.in_progress.outputs.count == '0'
         uses: TrigenSoftware/simple-release-action@b6d44d466d492a9731242eb949cc597b4dfe14f8 # v2.0.10
         with:
           workflow: pull-request
           github-token: ${{ steps.generate_token.outputs.token }}
           branch: release
-  release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    name: Release
-    permissions:
-      contents: write
-      id-token: write
+  binaries:
+    name: Binaries
     needs: check
     if: needs.check.outputs.workflow == 'release'
-    # Shares one group with `pull-request`: both push the release branch.
-    concurrency:
-      group: release-branch-${{ github.ref_name }}
-      cancel-in-progress: false
+    permissions:
+      actions: read # SLSA generator
+      attestations: write
+      contents: write # declared by the SLSA generator
+      id-token: write
+    uses: $/.github/workflows/release-binaries.yml
+  # Installers find a version through its git tag, the GitHub release or a
+  # package registry, and then download the binary. So the order is fixed: the
+  # tag and the release appear together with every asset attached, then npm, then
+  # the other registries. Each step skips work that is already done, so a failed
+  # run is recovered with "Re-run failed jobs".
+  release:
+    name: Release
+    needs: binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write # dispatch publish-shims.yml
+      contents: write # create the release and its tag
+      id-token: write # npm trusted publishing
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Generate token
-        id: generate_token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ secrets.GH_APP_APP_ID }}
-          private-key: ${{ secrets.GH_APP_PRIVATE_KEY }}
-          # Scope the app token — without these the token inherits every
-          # permission the app installation has (zizmor: github-app). Requested
-          # scopes MUST be a subset of the installation's grants (archgatebot:
-          # contents + pull-requests only) or token creation fails with 422.
-          permission-contents: write
-          permission-pull-requests: write
       - name: Checkout code
-        # Credentials must persist: simple-release-action pushes the release
-        # tag via git using the checkout-persisted app token.
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 # zizmor: ignore[artipacked]
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ steps.generate_token.outputs.token }}
+          persist-credentials: false
       - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
         with:
           auto-install: true
-          cache: true
-          cache-base: main
-          cache-version: ${{ env.ImageOS }}
-      - name: Restore Bun Package Cache
-        id: restore-bun-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          # No cache in a publish job (zizmor: cache-poisoning).
+          cache: false
+      - name: Download release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: /home/runner/.bun/install/cache
-          key: bun-packages-${{ runner.os }}-v1-${{ hashFiles('bun.lock') }}
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Validate
-        id: validate
-        run: bun run validate
-      - name: Release
-        uses: TrigenSoftware/simple-release-action@b6d44d466d492a9731242eb949cc597b4dfe14f8 # v2.0.10
-        with:
-          workflow: release
-          github-token: ${{ steps.generate_token.outputs.token }}
-          branch: release
-        env:
-          NPM_CONFIG_PROVENANCE: "true"
+          pattern: "{release-asset-*,multiple.intoto.jsonl}"
+          merge-multiple: true
+          path: release-assets
+      - name: Verify release assets
+        working-directory: release-assets
+        run: |
+          for file in archgate-{darwin-arm64,darwin-x64,linux-x64}.tar.gz archgate-win32-x64.zip archgate-shim-win32-x64.exe; do
+            test -s "$file.sigstore.json"
+            tr -d '\r' < "$file.sha256" | sha256sum --check --strict -
+          done
+          test -s multiple.intoto.jsonl
+      - name: Publish GitHub release
+        run: |
+          tag="v$(jq -r .version package.json)"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::notice::$tag is already released"
+            exit 0
+          fi
+          # The newest changelog section, without its heading.
+          awk '/^## \[/ { section++; next } section == 1' CHANGELOG.md > release-notes.md
+          # With files attached, gh uploads them to a draft and publishes it last.
+          # Publishing creates the tag.
+          gh release create "$tag" release-assets/* \
+            --target "$GITHUB_SHA" --title "$tag" --notes-file release-notes.md
+      - name: Publish to npm
+        run: |
+          if [ -n "$(npm view "archgate@${TAG#v}" version 2>/dev/null)" ]; then
+            echo "::notice::archgate@${TAG#v} is already on npm"
+            exit 0
+          fi
+          npm publish --provenance
+      - name: Publish the other shims
+        run: gh workflow run publish-shims.yml -f tag="$TAG"
       - name: Annotate release in PostHog
         if: success()
         continue-on-error: true
@@ -221,9 +259,3 @@ jobs:
               \"creation_type\": \"GIT\"
             }"
           echo "::notice::PostHog annotation created for v${version}"
-      - name: Save Bun Cache
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.validate.outcome == 'success' && steps.restore-bun-cache.outputs.cache-hit != 'true'
-        with:
-          path: /home/runner/.bun/install/cache
-          key: ${{ steps.restore-bun-cache.outputs.cache-primary-key }}

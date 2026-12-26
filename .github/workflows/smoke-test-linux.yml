@@ -68,10 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ -z "$ARCHGATE_VERSION" ]; then
-            # Find the newest release that already has the Linux asset uploaded.
-            # On release-commit pushes the Validate and Release workflows start
-            # concurrently, so the latest tag may exist before its binaries are
-            # uploaded by release-binaries.yml — hitting a 404.
+            # Find the newest release that already has the Linux asset.
             asset="archgate-linux-x64.tar.gz"
             tags="$(gh release list --limit 5 --json tagName --jq '.[].tagName' 2>/dev/null || true)"
             if [ -z "$tags" ]; then
