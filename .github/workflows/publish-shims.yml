@@ -1,8 +1,7 @@
 name: Publish Shims
 
-# No `release: published` trigger — release-binaries.yml dispatches this via
-# `gh workflow run` once binaries are actually uploaded. Avoids racing a
-# fixed-budget wait against a build that may need a retry (see CLAUDE.md).
+# Dispatched by release.yml once the GitHub release is published with every
+# binary attached.
 on:
   workflow_dispatch:
     inputs:
@@ -47,8 +46,8 @@ jobs:
             sleep 15
           done
           echo "::error::Required binaries for $TAG are still missing after 10 checks (~2.5 min)."
-          echo "::error::This workflow expects release-binaries.yml to have already succeeded for this tag."
-          echo "::error::Check the Release Binaries run for $TAG, then re-run: gh workflow run publish-shims.yml -f tag=$TAG"
+          echo "::error::This workflow expects release.yml to have already published this tag."
+          echo "::error::Check the Release run for $TAG, then re-run: gh workflow run publish-shims.yml -f tag=$TAG"
           exit 1
 
   publish-pypi:

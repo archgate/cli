@@ -32,7 +32,7 @@ Without SHA pinning:
 
 ### Project-Specific Motivation
 
-The release pipeline (`release-binaries.yml`) builds platform binaries, generates SLSA provenance attestations, and uploads signed artifacts to GitHub Releases, running with `contents: write`, `id-token: write`, and `attestations: write` permissions. A compromised action there could inject malicious code into distributed binaries, sign them with valid SLSA provenance, and ship them to every user via `npm install`. The blast radius of a supply chain attack on the release pipeline is the entire user base.
+The release pipeline (`release.yml` and `release-binaries.yml`) builds platform binaries, generates SLSA provenance attestations, and uploads signed artifacts to GitHub Releases, running with `contents: write`, `id-token: write`, and `attestations: write` permissions. A compromised action there could inject malicious code into distributed binaries, sign them with valid SLSA provenance, and ship them to every user via `npm install`. The blast radius of a supply chain attack on the release pipeline is the entire user base.
 
 ## Decision
 

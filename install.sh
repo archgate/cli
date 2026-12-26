@@ -60,9 +60,9 @@ asset_url() {
 
 # Returns 0 when the platform asset for the given version tag actually exists
 # on GitHub Releases. A version being advertised (version.json, releases/latest)
-# does not guarantee its assets are uploaded yet - releases are published
-# before the binary build workflow finishes, and a failed release pipeline can
-# advertise a version that never gets assets at all.
+# does not guarantee that its assets exist - version.json is live before the
+# binaries are built, and a failed release pipeline can advertise a version that
+# never gets assets at all.
 asset_exists() {
   check_url="$(asset_url "$1")"
   if command -v curl >/dev/null 2>&1; then
@@ -120,7 +120,7 @@ resolve_version() {
 
   # Fallback: walk recent GitHub releases (newest first) and pick the first
   # one whose platform asset exists. 'releases/latest' alone is not enough -
-  # it returns a release as soon as it is published, before assets upload.
+  # it says nothing about which assets a release has.
   api_url="https://api.github.com/repos/${REPO}/releases?per_page=10"
   auth_header=""
   if [ -n "${GITHUB_TOKEN:-}" ]; then
