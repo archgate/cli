@@ -176,6 +176,10 @@ jobs:
   release:
     name: Release
     needs: binaries
+    # Two runs for one version would delete each other's upload draft.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -201,7 +205,9 @@ jobs:
         run: |
           tag="v$(jq -r .version package.json)"
           echo "TAG=$tag" >> "$GITHUB_ENV"
-          draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)
+          # Listing returns nothing when there is no release, so a failure here is real.
+          draft=$(TAG=$tag gh release list --json tagName,isDraft \
+            --jq 'map(select(.tagName == env.TAG).isDraft) | select(length > 0) | min')
           if [ "$draft" = "false" ]; then
             echo "::notice::$tag is already released"
             echo "published=true" >> "$GITHUB_OUTPUT"
