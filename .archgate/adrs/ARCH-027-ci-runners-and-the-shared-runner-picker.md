@@ -30,7 +30,7 @@ GitHub-hosted minutes cost nothing for public repositories, and a self-hosted ru
 ## Decision
 
 1. Public repositories use GitHub-hosted runners only.
-2. Private and internal build, test and deploy jobs ask a dedicated picker on the light set and consume its `runs-on` output with a fallback. TatuiCloud's tailnet apply job uses GitHub-hosted runners to preserve network isolation, and its outage job because it has to start while the picker and the pool are down.
+2. Private and internal build, test and deploy jobs ask a dedicated picker on the light set and consume its `runs-on` output with a fallback. TatuiCloud's outage job names a Blacksmith runner without the picker, because it has to start while the picker and the pool are down.
 3. Use `barretotech/runner-picker` pinned to a full SHA, with `source: service`, `capacity-url: ${{ vars.RUNNER_CAPACITY_URL }}` and `tailnet-client-id: ${{ vars.TAILNET_CLIENT_ID_PICKER }}`.
 4. Linux offers Blacksmith first, then `hosted: ${{ vars.HOSTED_LINUX_RUNNER || '"ubuntu-latest"' }}` with `weight: ${{ vars.HOSTED_LINUX_WEIGHT || 1 }}`. Before using a Linux weight other than 1, deploy and verify matching SKU accounting in ci-capacity; until then keep the standard hosted offer and weight 1. Windows offers `"windows-latest"` at weight 2 without Blacksmith; macOS offers `"macos-latest"` at weight 10. ci-capacity keeps GitHub's included minutes for macOS first: a Linux or Windows job gets its hosted offer only while the month's macOS share stays left. Configuration and accounting details below are part of this policy.
 5. In private and internal repositories, jobs taking seconds, including pickers, run directly on the light set: `runs-on: [self-hosted, linux, x64, tatuicloud-light]`.
@@ -42,9 +42,7 @@ GitHub-hosted minutes cost nothing for public repositories, and a self-hosted ru
 1. **Public repositories run on GitHub-hosted runners only.** They never name a self-hosted label, a Blacksmith label, or the runner picker.
 2. **Private and internal repositories ask the runner picker for every job that builds, tests or deploys.** The picker job runs on the light set and the consuming job reads its `runs-on` output, with a fallback for when the picker gives no answer.
 
-   In `BarretoTech/tatuicloud`, the `apply` job in `.github/workflows/tailnet.yml` runs on GitHub-hosted, without a route to the homelab, and uses the API-scoped OIDC identity from its protected `tailnet` environment. It is the TatuiCloud network-isolation exception to picker routing.
-
-   The `outage` job in the same repository's `.github/workflows/outage.yml` moves products to a cloud provider while TatuiCloud is down. The picker runs on TatuiCloud, so a routed job would never start. It runs on GitHub-hosted directly, with the credentials of its `outage` environment. It is the outage exception to picker routing.
+   In `BarretoTech/tatuicloud`, the `outage` job in `.github/workflows/outage.yml` moves products to a cloud provider while TatuiCloud is down. The picker runs on TatuiCloud, so a routed job would never start. It names `blacksmith-2vcpu-ubuntu-2404` directly, which depends neither on TatuiCloud nor on the included Actions minutes, and offers `ubuntu-latest` as an input for when Blacksmith does not start it. It uses the credentials of its `outage` environment and carries the exemption marker of item 6. It is the only exception to picker routing for a job that builds, tests or deploys off the pool.
 
 3. **One action, one pin.** The picker is `barretotech/runner-picker`, pinned to a full commit SHA with its release tag as a comment, and called with `source: service`, `capacity-url: ${{ vars.RUNNER_CAPACITY_URL }}` and `tailnet-client-id: ${{ vars.TAILNET_CLIENT_ID_PICKER }}`.
 4. **Overflow order per platform.** Linux offers `"blacksmith-2vcpu-ubuntu-2404"` as `overflow`. Its GitHub-hosted offer and billing weight come from organization variables, with standard-runner defaults:
@@ -128,7 +126,7 @@ The companion rules read every workflow and every composite action (`action.yml`
 
 GitHub limits what a public workflow that breaks the rule can reach, without rejecting the workflow itself: the enterprise runner group `tatuicloud` does not serve public repositories, so a job naming its labels never gets a runner, and the picker's organization variables are visible to private and internal repositories only, so a picker step there has no service to ask. `public-hosted-only` is what rejects such a workflow.
 
-The rules check pool labels. During review, verify that jobs on the light set take seconds, and that a directly hosted private or internal job is one of TatuiCloud's two exceptions, network isolation or outage: match both the workflow path and the job ID, and verify that it uses the environment `tailnet` or `outage`.
+The rules check pool labels. During review, verify that jobs on the light set take seconds, and that a private or internal job that names a GitHub-hosted or Blacksmith runner directly is TatuiCloud's outage exception: match both the workflow path and the job ID, and verify that it uses the environment `outage`.
 
 ## References
 
