@@ -1,3 +1,9 @@
+## [0.63.2](https://github.com/archgate/cli/compare/v0.63.1...v0.63.2) (2026-12-26)
+
+### Bug Fixes
+
+* **check:** survive directories removed during a file scan ([#703](https://github.com/archgate/cli/issues/703)) ([6fc4783](https://github.com/archgate/cli/commit/6fc4783b28ba9e4a59cf35fac619308677fd27d8))
+
 ## [0.63.1](https://github.com/archgate/cli/compare/v0.63.0...v0.63.1) (2026-12-25)
 
 ### Bug Fixes
