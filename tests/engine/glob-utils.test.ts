@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Archgate
-import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+import { describe, expect, test, beforeEach, afterEach, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,9 @@ import {
   listMatchingFiles,
   matchLines,
   matchTrackedFiles,
+  scanProjectFiles,
 } from "../../src/engine/glob-utils";
+import { UserError } from "../../src/helpers/user-error";
 import { git, safeRmSync } from "../test-utils";
 
 describe("matchLines", () => {
@@ -164,5 +166,70 @@ describe("listMatchingFiles", () => {
     expect(tracked!.has("gone.ts")).toBe(false);
     const files = await listMatchingFiles(tempDir, "**/*.ts", tracked);
     expect(files).toEqual(["kept.ts"]);
+  });
+});
+
+describe("scanProjectFiles", () => {
+  let tempDir: string;
+  let missingDir: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), "archgate-scan-test-"));
+    missingDir = join(tempDir, "removed");
+    writeFileSync(join(tempDir, "a.ts"), "export const a = 1;");
+  });
+
+  afterEach(() => {
+    safeRmSync(tempDir);
+  });
+
+  test("restarts the walk when a directory disappears mid-scan", async () => {
+    // Yields a path before failing, so a listing that keeps results from the
+    // abandoned walk contains "a.ts" twice.
+    const vanished = new Bun.Glob("**/*").scan({ cwd: missingDir, dot: true });
+    async function* interruptedWalk() {
+      yield "a.ts";
+      yield* vanished;
+    }
+    const scanSpy = spyOn(Bun.Glob.prototype, "scan").mockImplementationOnce(
+      interruptedWalk
+    );
+    try {
+      expect(await scanProjectFiles(tempDir, "**/*.ts")).toEqual(["a.ts"]);
+      expect(scanSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      scanSpy.mockRestore();
+    }
+  });
+
+  test("reports a user error instead of a partial listing when the tree keeps changing", async () => {
+    const scanSpy = spyOn(Bun.Glob.prototype, "scan");
+    try {
+      const error = await scanProjectFiles(missingDir, "**/*.ts").catch(
+        (err: unknown) => err
+      );
+      expect(error).toBeInstanceOf(UserError);
+      expect(String(error)).toContain(
+        "directories were removed while scanning"
+      );
+      expect(scanSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      scanSpy.mockRestore();
+    }
+  });
+
+  test("propagates failures other than a missing directory", async () => {
+    const scanSpy = spyOn(Bun.Glob.prototype, "scan").mockImplementation(() => {
+      throw new TypeError("scan exploded");
+    });
+    try {
+      const error = await scanProjectFiles(tempDir, "**/*.ts").catch(
+        (err: unknown) => err
+      );
+      expect(error).toBeInstanceOf(TypeError);
+      expect(scanSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      scanSpy.mockRestore();
+    }
   });
 });

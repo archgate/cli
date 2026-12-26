@@ -5,6 +5,7 @@
 import { isAbsolute } from "node:path";
 
 import type { GrepMatch } from "../formats/rules";
+import { logDebug } from "../helpers/log";
 import { UserError } from "../helpers/user-error";
 
 /**
@@ -123,6 +124,46 @@ export function anyFileMatches(
   return false;
 }
 
+/** Full walks attempted before a changing tree is reported to the user. */
+const SCAN_ATTEMPTS = 3;
+
+/**
+ * Walk the filesystem for `pattern`, returning `/`-normalized paths. A
+ * directory removed mid-walk (a parallel install or build) makes `Bun.Glob`
+ * reject with ENOENT, so the walk restarts: a partial listing would let
+ * violations through unseen.
+ *
+ * @throws {UserError} When every attempt hits a vanished directory.
+ */
+export async function scanProjectFiles(
+  projectRoot: string,
+  pattern: string
+): Promise<string[]> {
+  const glob = new Bun.Glob(pattern);
+  for (let attempt = 1; attempt <= SCAN_ATTEMPTS; attempt++) {
+    const files: string[] = [];
+    try {
+      // dot: true so patterns can target dot-prefixed paths like `.github/`,
+      // `.husky/`, `.vscode/` — first-class source dirs in code repos.
+      // See https://github.com/archgate/cli/issues/222.
+      // oxlint-disable-next-line no-await-in-loop -- each attempt restarts the walk after the previous one failed
+      for await (const file of glob.scan({ cwd: projectRoot, dot: true })) {
+        files.push(file.replaceAll("\\", "/"));
+      }
+      return files;
+    } catch (err) {
+      const vanished =
+        err instanceof Error && "code" in err && err.code === "ENOENT";
+      if (!vanished) throw err;
+      logDebug(`Scan of "${pattern}" hit a removed directory:`, err.message);
+    }
+  }
+  throw new UserError(
+    `Could not list files for "${pattern}": directories were removed while scanning.`,
+    "Wait for any running install or build to finish, then try again."
+  );
+}
+
 /**
  * List project files matching a rule-supplied glob pattern, sorted and
  * `/`-normalized. Every brace-expanded alternative is validated first —
@@ -146,14 +187,8 @@ export async function listMatchingFiles(
 
   const seen = new Set<string>();
   for (const p of patterns) {
-    const g = new Bun.Glob(p);
-    // dot: true so rules can target dot-prefixed paths like `.github/`,
-    // `.husky/`, `.vscode/` — first-class source dirs in code repos.
-    // See https://github.com/archgate/cli/issues/222.
     // oxlint-disable-next-line no-await-in-loop -- sequential walk per expanded brace alternative
-    for await (const file of g.scan({ cwd: projectRoot, dot: true })) {
-      seen.add(file.replaceAll("\\", "/"));
-    }
+    for (const file of await scanProjectFiles(projectRoot, p)) seen.add(file);
   }
   return [...seen].sort();
 }

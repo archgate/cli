@@ -5,7 +5,11 @@
 import { logDebug, logWarn } from "../helpers/log";
 import { ensureBaseBranch } from "../helpers/project-config";
 import { UserError } from "../helpers/user-error";
-import { expandBracePattern, matchTrackedFiles } from "./glob-utils";
+import {
+  expandBracePattern,
+  matchTrackedFiles,
+  scanProjectFiles,
+} from "./glob-utils";
 
 /** Warn when an ADR's resolved file scope exceeds this many files. */
 export const SCOPE_FILE_WARN_THRESHOLD = 1000;
@@ -125,11 +129,8 @@ export async function resolveScopedFiles(
     const scanSet = new Set<string>();
     await Promise.all(
       expanded.map(async (pattern) => {
-        const glob = new Bun.Glob(pattern);
-        // dot: true so ADR `files:` globs can target dot-prefixed source dirs
-        // like `.github/`, `.husky/`, `.vscode/`. See archgate/cli#222.
-        for await (const file of glob.scan({ cwd: projectRoot, dot: true })) {
-          scanSet.add(file.replaceAll("\\", "/"));
+        for (const file of await scanProjectFiles(projectRoot, pattern)) {
+          scanSet.add(file);
         }
       })
     );
@@ -154,8 +155,12 @@ export async function resolveScopedFiles(
 
   // Warn when explicit file patterns yield zero results due to gitignore
   if (respectGitignore && hasExplicitFiles && all.length === 0) {
+    // Advisory only: a tree changing underneath the walk must not fail the run.
     const unfiltered = await resolveScopedFiles(projectRoot, adrFileGlobs, {
       respectGitignore: false,
+    }).catch((err: unknown) => {
+      logDebug(`${label}: gitignore check skipped:`, String(err));
+      return [];
     });
     if (unfiltered.length > 0) {
       logWarn(
