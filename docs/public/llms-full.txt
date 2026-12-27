@@ -309,6 +309,8 @@ You should see the installed version printed to stdout.
 
 If you use [proto](https://moonrepo.dev/proto) (moonrepo's toolchain manager), you can install Archgate directly as a proto plugin. No Node.js or npm required.
 
+The plugin requires proto 0.64.0 or newer. On proto 0.60 to 0.63, pin the locator to `github://archgate/proto-plugin@v0.3.0`. For older releases, see the [plugin requirements](https://github.com/archgate/proto-plugin#requirements).
+
 Add the plugin to your `.prototools`:
 
 ```toml
