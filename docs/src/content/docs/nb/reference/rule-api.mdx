@@ -662,7 +662,7 @@ type Severity = "error" | "warning" | "info";
 | `"warning"` | `ctx.report.warning()`   | Ingen, men avslutningskode 1 under `--strict` | Ikke-blokkerende veiledning                |
 | `"info"`    | `ctx.report.info()`      | Ingen                                         | Informasjon, kun forslag                   |
 
-En regel som kaster en feil (eller overskrider tidsgrensen på 30 sekunder for regler) er en regelkjøringsfeil, som avsluttes med kode 2 i stedet for 1.
+En regel som kaster en feil (eller overskrider tidsgrensen for regler) er en regelkjøringsfeil, som avsluttes med kode 2 i stedet for 1.
 
 ---
 

@@ -240,6 +240,23 @@ describe("ProjectConfigSchema fuzz", () => {
     }
   );
 
+  test.each([1, 120_000, 2_147_483_647])(
+    "accepts a rule timeout of %j ms",
+    (ruleTimeoutMs) => {
+      const config = ProjectConfigSchema.parse({ ruleTimeoutMs });
+      expect(config.ruleTimeoutMs).toBe(ruleTimeoutMs);
+    }
+  );
+
+  test.each([0, -1, 1.5, "60000", 2_147_483_648])(
+    "preserves strict mode when the rule timeout is %j",
+    (ruleTimeoutMs) => {
+      const config = ProjectConfigSchema.parse({ strict: true, ruleTimeoutMs });
+      expect(config.strict).toBe(true);
+      expect(config.ruleTimeoutMs).toBeUndefined();
+    }
+  );
+
   test.each([
     { domains: {}, strict: "yes" },
     { domains: {}, strict: 1 },

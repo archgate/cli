@@ -17,6 +17,7 @@ import type {
   ViolationDetail,
 } from "../formats/rules";
 import { logDebug, logWarn } from "../helpers/log";
+import { loadProjectConfig } from "../helpers/project-config";
 import {
   type BriefingBudgetWarning,
   collectBriefingDiagnostics,
@@ -58,7 +59,7 @@ import { applySuppressions, type SuppressionWarning } from "./suppressions";
 import { parseTomlDocument } from "./toml-utils";
 import { parseYamlDocument } from "./yaml-utils";
 
-const RULE_TIMEOUT_MS = 30_000;
+const DEFAULT_RULE_TIMEOUT_MS = 30_000;
 
 /**
  * Per-invocation caches shared across every rule context in a check run —
@@ -416,7 +417,7 @@ function createRuleContext(
 
 /**
  * Run all rules from loaded ADRs, one ADR after another and each ADR's rules
- * in order, so a rule's `durationMs` and 30 s timeout measure its own work.
+ * in order, so a rule's `durationMs` and timeout measure its own work.
  * When a change set is resolved (`--staged`, or a `--base`/detected ref that
  * yields changed files), ADRs whose `files` globs match none of the changed
  * files are skipped entirely; ADRs without `files` always run.
@@ -436,13 +437,17 @@ export async function runChecks(
     maxSectionChars?: number;
     /**
      * Per-rule time budget. Tests inject a small value to exercise the
-     * timeout under load; production callers use the default.
+     * timeout under load; production callers use `ruleTimeoutMs` from the
+     * project config, or the default.
      */
     ruleTimeoutMs?: number;
   } = {}
 ): Promise<CheckResult> {
   const startTime = performance.now();
-  const timeoutMs = options.ruleTimeoutMs ?? RULE_TIMEOUT_MS;
+  const timeoutMs =
+    options.ruleTimeoutMs ??
+    loadProjectConfig(projectRoot).ruleTimeoutMs ??
+    DEFAULT_RULE_TIMEOUT_MS;
 
   // Tracked-file listing is independent of the base — start it first so it runs
   // concurrently with the merge-base resolution below.

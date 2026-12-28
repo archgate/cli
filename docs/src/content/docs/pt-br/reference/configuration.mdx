@@ -15,7 +15,8 @@ Este arquivo é criado automaticamente pelo `archgate init` (para armazenar o br
   "paths": { "adrs": "docs/adrs", "rules": "docs/adrs" },
   "baseBranch": "main",
   "strict": true,
-  "briefingMaxSectionChars": 4200
+  "briefingMaxSectionChars": 4200,
+  "ruleTimeoutMs": 60000
 }
 ```
 
@@ -64,6 +65,10 @@ A ordem de resolução é: flag de linha de comando, depois este valor de config
 ### `briefingMaxSectionChars`
 
 Limite de caracteres para cada seção `Decision` e `Do's and Don'ts` de um ADR em `archgate review-context --verbose`. `archgate check` e `archgate review-context --run-checks` relatam as seções que ultrapassam o mesmo limite, e o modo estrito continua falhando quando há esses diagnósticos. Use um número inteiro positivo; o padrão é `2000`.
+
+### `ruleTimeoutMs`
+
+Timeout de execução por regra em milissegundos, para `archgate check` e `archgate review-context --run-checks`. Aumente-o quando uma regra precisar de mais tempo em um repositório grande ou em um runner lento. Use um número inteiro positivo até `2147483647`; o padrão é `30000`. Um valor inválido é ignorado e o padrão é usado.
 
 ### `paths`
 
