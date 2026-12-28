@@ -662,7 +662,7 @@ type Severity = "error" | "warning" | "info";
 | `"warning"` | `ctx.report.warning()`   | Nenhum, mas saída 1 sob `--strict` | Orientação não bloqueante         |
 | `"info"`    | `ctx.report.info()`      | Nenhum                             | Informativo, apenas sugestões     |
 
-Uma regra que lança uma exceção (ou excede o timeout de 30 segundos) é um erro de execução de regra, que sai com código 2 em vez de 1.
+Uma regra que lança uma exceção (ou excede o timeout da regra) é um erro de execução de regra, que sai com código 2 em vez de 1.
 
 ---
 

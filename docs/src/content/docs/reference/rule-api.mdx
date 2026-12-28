@@ -662,7 +662,7 @@ type Severity = "error" | "warning" | "info";
 | `"warning"` | `ctx.report.warning()`   | None, but exit 1 under `--strict` | Non-blocking guidance           |
 | `"info"`    | `ctx.report.info()`      | None                              | Informational, suggestions only |
 
-A rule that throws (or exceeds the 30-second rule timeout) is a rule execution error, which exits 2 rather than 1.
+A rule that throws (or exceeds the rule timeout) is a rule execution error, which exits 2 rather than 1.
 
 ---
 

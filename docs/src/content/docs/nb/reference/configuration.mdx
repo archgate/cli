@@ -15,7 +15,8 @@ Denne filen opprettes automatisk av `archgate init` (for å lagre den autodetekt
   "paths": { "adrs": "docs/adrs", "rules": "docs/adrs" },
   "baseBranch": "main",
   "strict": true,
-  "briefingMaxSectionChars": 4200
+  "briefingMaxSectionChars": 4200,
+  "ruleTimeoutMs": 60000
 }
 ```
 
@@ -64,6 +65,10 @@ Løsningsrekkefølgen er kommandolinjevalg, deretter denne konfigurasjonsverdien
 ### `briefingMaxSectionChars`
 
 Maksimalt antall tegn per `Decision`- og `Do's and Don'ts`-del i en ADR ved bruk av `archgate review-context --verbose`. `archgate check` og `archgate review-context --run-checks` rapporterer deler som overskrider den samme grensen. Streng modus feiler fortsatt ved slike funn. Bruk et positivt heltall. Standardverdien er `2000`.
+
+### `ruleTimeoutMs`
+
+Tidsgrense per regel i millisekunder, for `archgate check` og `archgate review-context --run-checks`. Øk den når en regel trenger mer tid i et stort repository eller på en treg runner. Bruk et positivt heltall opptil `2147483647`. Standardverdien er `30000`. En ugyldig verdi ignoreres, og standardverdien brukes.
 
 ### `paths`
 

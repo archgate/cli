@@ -43,15 +43,25 @@ export const PathsConfigSchema = z.object({
   rules: RelativePathSchema.optional(),
 });
 
+// setTimeout fires at once for a delay above this value.
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
 export const ProjectConfigSchema = z
   .object({
     domains: z.record(DomainNameSchema, DomainPrefixSchema).default({}),
     paths: PathsConfigSchema.optional(),
     baseBranch: z.string().min(1).optional(),
     strict: z.boolean().optional(),
-    // An invalid optional cap must leave other settings, including strict, usable.
+    // An invalid optional number must leave other settings, including strict, usable.
     // oxlint-disable-next-line unicorn/no-useless-undefined
     briefingMaxSectionChars: z.int().positive().optional().catch(undefined),
+    ruleTimeoutMs: z
+      .int()
+      .positive()
+      .max(MAX_TIMER_DELAY_MS)
+      .optional()
+      // oxlint-disable-next-line unicorn/no-useless-undefined
+      .catch(undefined),
   })
   .default({ domains: {} });
 

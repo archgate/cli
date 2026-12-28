@@ -930,7 +930,7 @@ Use `ctx.report.violation()` for problems that must block merges. Use `ctx.repor
 
 ## Rule Timeout
 
-Each rule has a 30-second execution timeout that measures the rule's own work: ADRs run one after another, so time spent by other rules is never charged to it. If a rule's `check` function does not complete within 30 seconds, it is terminated and reported as an error. This prevents runaway rules from blocking the pipeline indefinitely.
+Each rule has an execution timeout, 30 seconds by default, that measures the rule's own work: ADRs run one after another, so time spent by other rules is never charged to it. If a rule's `check` function does not complete within the limit, it is terminated and reported as an error. This prevents runaway rules from blocking the pipeline indefinitely. Set [`ruleTimeoutMs`](/reference/configuration/#ruletimeoutms) to change the limit.
 
 ## Complete Example
 
@@ -980,7 +980,7 @@ ARCH-007/no-direct-fs-import  ERROR
 
 Rules execute with the following guarantees:
 
-- **Sequential across ADRs** -- ADRs run one after another, so each rule's reported duration and its 30-second timeout cover only that rule's own work.
+- **Sequential across ADRs** -- ADRs run one after another, so each rule's reported duration and its timeout cover only that rule's own work.
 - **Sequential within an ADR** -- Rules belonging to the same ADR run one after another, so earlier rules can establish context for later ones.
 - **Scoped files are pre-resolved** -- The `ctx.scopedFiles` array is populated before your `check` function is called, based on the ADR's `files` globs.
 - **Changed files auto-detected** -- `ctx.changedFiles` is automatically populated with the branch diff against the base branch (e.g., `main`) plus uncommitted working-tree changes (staged, unstaged, and untracked non-ignored files). Use `--staged` for pre-commit hooks (staged files only) or `--base <ref>` for an explicit base. This enables cross-file dependency rules to work locally, not just in CI.
@@ -2216,7 +2216,7 @@ Well-behaved rules only use the `RuleContext` methods (`ctx.readFile`, `ctx.grep
 ### What rules cannot do
 
 - **Write files** -- the `RuleContext` API is read-only. Rules report violations but cannot modify the codebase.
-- **Escape the 30-second timeout** -- each rule is killed after 30 seconds of its own execution time; ADRs run one after another, so no rule is charged for another rule's work.
+- **Escape the rule timeout** -- each rule is killed after 30 seconds of its own execution time, or after [`ruleTimeoutMs`](/reference/configuration/#ruletimeoutms) when the project sets it; ADRs run one after another, so no rule is charged for another rule's work.
 - **Affect other rules** -- ADRs run one after another, and rules share no mutable state through the context API.
 - **Reach outside the allowlist through a recognized path** -- a rule may import only `node:path`, `node:url`, `node:util`, and `node:crypto`. Imports of any other module, Bun APIs (`Bun.spawn`, `Bun.file`), network access (`fetch`), subprocess or native-code access (`require`, `process.binding`), and code generation (`eval`, `new Function`) are rejected before execution in their direct, recognized forms. This is a static scan, not a jail: a capability assembled at runtime is a residual it cannot catch, which is why untrusted rule files still warrant review (see below).
 
@@ -3477,7 +3477,7 @@ Under `archgate check --strict`, any `warning`-severity finding fails the run (e
 
 ## Rule timeout
 
-Each rule has a 30-second execution timeout that measures the rule's own work -- ADRs run one after another, so time spent by other rules is never charged to it. If a rule exceeds this limit, it is treated as an error. This prevents runaway checks from blocking the pipeline.
+Each rule has an execution timeout, 30 seconds by default, that measures the rule's own work -- ADRs run one after another, so time spent by other rules is never charged to it. If a rule exceeds this limit, it is treated as an error. This prevents runaway checks from blocking the pipeline. Set [`ruleTimeoutMs`](/reference/configuration/#ruletimeoutms) to change the limit.
 
 Keep rules fast by:
 
@@ -5417,7 +5417,8 @@ This file is created automatically by `archgate init` (to store the auto-detecte
   "paths": { "adrs": "docs/adrs", "rules": "docs/adrs" },
   "baseBranch": "main",
   "strict": true,
-  "briefingMaxSectionChars": 4200
+  "briefingMaxSectionChars": 4200,
+  "ruleTimeoutMs": 60000
 }
 ```
 
@@ -5466,6 +5467,10 @@ Resolution order is CLI flag, then this config value, then `false`. There is no 
 ### `briefingMaxSectionChars`
 
 Maximum characters per ADR `Decision` and `Do's and Don'ts` section in `archgate review-context --verbose`. `archgate check` and `archgate review-context --run-checks` report sections exceeding the same limit, and strict mode still fails on those findings. Set a positive integer; the default is `2000`.
+
+### `ruleTimeoutMs`
+
+Execution timeout per rule in milliseconds, for `archgate check` and `archgate review-context --run-checks`. Raise it when a rule needs more time on a large repository or a slow runner. Set a positive integer up to `2147483647`; the default is `30000`. An invalid value is ignored and the default applies.
 
 ### `paths`
 
@@ -6259,7 +6264,7 @@ type Severity = "error" | "warning" | "info";
 | `"warning"` | `ctx.report.warning()`   | None, but exit 1 under `--strict` | Non-blocking guidance           |
 | `"info"`    | `ctx.report.info()`      | None                              | Informational, suggestions only |
 
-A rule that throws (or exceeds the 30-second rule timeout) is a rule execution error, which exits 2 rather than 1.
+A rule that throws (or exceeds the rule timeout) is a rule execution error, which exits 2 rather than 1.
 
 ---
 
