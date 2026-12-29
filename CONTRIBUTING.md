@@ -45,6 +45,8 @@ bash <(curl -fsSL https://moonrepo.dev/install/proto.sh)
 
 After installation, restart your terminal or run `source ~/.zshrc` (or the appropriate file for your shell).
 
+proto became part of Titon and still asks the old address for its own plugins. If it stops with `Failed to load plugin from ghcr.io/moonrepo/…`, add `export PROTO_BUILTIN_REGISTRY_NAMESPACE=titon` to your shell profile.
+
 2. **Clone and setup the project**:
 
 ```bash
