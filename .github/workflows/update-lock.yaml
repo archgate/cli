@@ -14,6 +14,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # Built-in proto and moon plugins come from ghcr.io/titon. The default address,
+  # ghcr.io/moonrepo, refuses access.
+  PROTO_BUILTIN_REGISTRY_NAMESPACE: titon
+  MOON_BUILTIN_REGISTRY_NAMESPACE: titon
   ARCHGATE_TELEMETRY: "0"
 
 jobs:
@@ -38,7 +42,7 @@ jobs:
           token: ${{ steps.generate_token.outputs.token }}
           fetch-depth: 1
           ref: ${{ github.head_ref }}
-      - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
+      - uses: titon/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
         with:
           auto-install: true
           cache: true

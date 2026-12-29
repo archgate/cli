@@ -8,6 +8,10 @@ on:
 permissions: {}
 
 env:
+  # Built-in proto and moon plugins come from ghcr.io/titon. The default address,
+  # ghcr.io/moonrepo, refuses access.
+  PROTO_BUILTIN_REGISTRY_NAMESPACE: titon
+  MOON_BUILTIN_REGISTRY_NAMESPACE: titon
   ARCHGATE_TELEMETRY: "0"
   # Opt into Node.js 24 for all actions — TrigenSoftware/simple-release-action
   # still declares `using: node20` and GitHub will force Node 24 on June 16, 2026.
@@ -42,7 +46,7 @@ jobs:
           token: ${{ steps.generate_token.outputs.token }}
           # The check workflow only reads context — no git push happens here.
           persist-credentials: false
-      - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
+      - uses: titon/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
         with:
           auto-install: true
           cache: true
@@ -123,7 +127,7 @@ jobs:
           # Branch head, not the commit that started the run: main may have moved
           # while a release was building.
           ref: ${{ github.ref_name }}
-      - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
+      - uses: titon/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
         with:
           auto-install: true
           cache: true
@@ -193,7 +197,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: moonrepo/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
+      - uses: titon/setup-toolchain@966619d7b96f9e64b8b672ae3e1f70dc3aeb6dfc # v0.6.5
         with:
           auto-install: true
           # No cache in a publish job (zizmor: cache-poisoning).

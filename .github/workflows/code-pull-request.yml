@@ -19,6 +19,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  # Built-in proto and moon plugins come from ghcr.io/titon. The default address,
+  # ghcr.io/moonrepo, refuses access.
+  PROTO_BUILTIN_REGISTRY_NAMESPACE: titon
+  MOON_BUILTIN_REGISTRY_NAMESPACE: titon
   ARCHGATE_TELEMETRY: "0"
 
 jobs:
